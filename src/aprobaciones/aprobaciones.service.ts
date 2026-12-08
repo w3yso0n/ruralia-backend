@@ -985,44 +985,15 @@ export class AprobacionesService {
       : (filtros.vista ??
         (this.esAprobador(usuario) ? 'supervisor' : 'tecnico'));
 
-    const qb = this.jornadaRepo
-      .createQueryBuilder('j')
-      .leftJoinAndSelect('j.proyecto', 'proyecto')
-      .leftJoinAndSelect('j.tecnicoResponsable', 'tecnico')
-      .leftJoinAndSelect('j.meta', 'meta')
-      .leftJoinAndSelect('j.vereda', 'vereda')
-      .orderBy('j.creadoEn', 'DESC')
-      .take(100);
+    const pagina = filtros.pagina ?? 1;
+    const limite = filtros.limite ?? 30;
 
-    if (filtros.proyectoId) {
-      qb.andWhere('proyecto.id = :proyectoId', {
-        proyectoId: filtros.proyectoId,
-      });
-    }
-
-    // Ejecución o línea base; sin filtro se ven las dos (la línea base pasa por
-    // la misma revisión pero no cuenta en métricas).
-    if (filtros.fase) {
-      qb.andWhere('j.fase = :fase', { fase: filtros.fase });
-    }
-
-    // La bandeja de revisión solo contempla jornadas que requieren aprobación.
-    qb.andWhere('j.requiereRevision = :requiereRevision', {
-      requiereRevision: true,
-    });
-
-    if (vista === 'tecnico') {
-      qb.andWhere(
-        '(tecnico.id = :uid OR EXISTS (SELECT 1 FROM jornada_equipo je WHERE je.jornada_id = j.id AND je.usuario_id = :uid))',
-        { uid: usuario.id },
-      );
-      if (filtros.estadoFuncional) {
-        qb.andWhere('j.estadoFuncional = :ef', {
-          ef: filtros.estadoFuncional,
-        });
-      } else {
-        qb.andWhere('j.estadoFuncional IN (:...efs)', {
-          efs: [
+    // Estados que abarca la vista. Los contadores siempre se calculan sobre
+    // todos ellos (no sobre el filtro de estado ni sobre la página), para que
+    // cuadren sin importar qué pestaña esté activa.
+    const estadosVista =
+      vista === 'tecnico'
+        ? [
             EstadoFuncional.BORRADOR,
             EstadoFuncional.CAPTURADO,
             EstadoFuncional.SINCRONIZADO,
@@ -1030,60 +1001,16 @@ export class AprobacionesService {
             EstadoFuncional.RECHAZADO,
             EstadoFuncional.EN_CORRECCION,
             EstadoFuncional.APROBADO,
-          ],
-        });
-      }
-    } else if (vista === 'supervisor' || vista === 'coordinacion') {
-      qb.andWhere('j.estadoFuncional IN (:...efs)', {
-        efs: filtros.estadoFuncional
-          ? [filtros.estadoFuncional]
-          : [
-              EstadoFuncional.EN_REVISION,
-              EstadoFuncional.RECHAZADO,
-              EstadoFuncional.EN_CORRECCION,
-              EstadoFuncional.APROBADO,
-            ],
-      });
-    }
-
-    if (vista !== 'tecnico') {
-      const visibles =
-        await this.alcanceTerritorialService.idsProyectosVisibles(usuario);
-      if (visibles) {
-        if (!visibles.length) {
-          return {
-            vista,
-            contadores: {
-              borradores: 0,
-              enRevision: 0,
-              rechazadas: 0,
-              enCorreccion: 0,
-              aprobadas: 0,
-              pendientesRevision: 0,
-            },
-            items: [],
-          };
-        }
-        qb.andWhere('proyecto.id IN (:...proyectosVisibles)', {
-          proyectosVisibles: visibles,
-        });
-      }
-    }
-
-    const jornadas = await qb.getMany();
-    const indicadores = await this.cadena.indicadoresBandeja(
-      usuario,
-      jornadas,
-      this.esAprobador(usuario),
-    );
-    const ids = jornadas.map((j) => j.id);
-    const rechazos = ids.length
-      ? await this.rejectionRepo.find({
-          where: { jornadaId: In(ids), status: EstadoRechazo.OPEN },
-          relations: { rejectedByUser: true },
-          order: { rejectedAt: 'DESC' },
-        })
-      : [];
+          ]
+        : [
+            EstadoFuncional.EN_REVISION,
+            EstadoFuncional.RECHAZADO,
+            EstadoFuncional.EN_CORRECCION,
+            EstadoFuncional.APROBADO,
+          ];
+    const estadosItems = filtros.estadoFuncional
+      ? [filtros.estadoFuncional]
+      : estadosVista;
 
     const contadores = {
       borradores: 0,
@@ -1093,24 +1020,111 @@ export class AprobacionesService {
       aprobadas: 0,
       pendientesRevision: 0,
     };
-    for (const j of jornadas) {
-      if (j.estadoFuncional === EstadoFuncional.BORRADOR)
-        contadores.borradores++;
-      if (j.estadoFuncional === EstadoFuncional.EN_REVISION) {
-        contadores.enRevision++;
-        contadores.pendientesRevision++;
+
+    let proyectosVisibles: string[] | null = null;
+    if (vista !== 'tecnico') {
+      proyectosVisibles =
+        await this.alcanceTerritorialService.idsProyectosVisibles(usuario);
+      if (proyectosVisibles && !proyectosVisibles.length) {
+        return {
+          vista,
+          contadores,
+          items: [],
+          total: 0,
+          pagina,
+          limite,
+          hayMas: false,
+        };
       }
-      if (j.estadoFuncional === EstadoFuncional.RECHAZADO)
-        contadores.rechazadas++;
-      if (j.estadoFuncional === EstadoFuncional.EN_CORRECCION)
-        contadores.enCorreccion++;
-      if (j.estadoFuncional === EstadoFuncional.APROBADO)
-        contadores.aprobadas++;
     }
+
+    // Filtros comunes sobre la tabla de jornadas, sin JOINs.
+    const consultaBase = (estados: EstadoFuncional[]) => {
+      const qb = this.jornadaRepo
+        .createQueryBuilder('j')
+        .where('j.requiereRevision = :requiereRevision', {
+          requiereRevision: true,
+        })
+        .andWhere('j.estadoFuncional IN (:...efs)', { efs: estados });
+      if (filtros.proyectoId) {
+        qb.andWhere('j.proyecto_id = :proyectoId', {
+          proyectoId: filtros.proyectoId,
+        });
+      }
+      // Ejecución o línea base; sin filtro se ven las dos (la línea base pasa
+      // por la misma revisión pero no cuenta en métricas).
+      if (filtros.fase) {
+        qb.andWhere('j.fase = :fase', { fase: filtros.fase });
+      }
+      if (vista === 'tecnico') {
+        qb.andWhere(
+          '(j.tecnico_responsable_id = :uid OR EXISTS (SELECT 1 FROM jornada_equipo je WHERE je.jornada_id = j.id AND je.usuario_id = :uid))',
+          { uid: usuario.id },
+        );
+      } else if (proyectosVisibles) {
+        qb.andWhere('j.proyecto_id IN (:...proyectosVisibles)', {
+          proyectosVisibles,
+        });
+      }
+      return qb;
+    };
+
+    const [conteos, total, jornadas] = await Promise.all([
+      consultaBase(estadosVista)
+        .select('j.estadoFuncional', 'estado')
+        .addSelect('COUNT(*)', 'cantidad')
+        .groupBy('j.estadoFuncional')
+        .getRawMany<{ estado: EstadoFuncional; cantidad: string }>(),
+      consultaBase(estadosItems).getCount(),
+      consultaBase(estadosItems)
+        .leftJoinAndSelect('j.proyecto', 'proyecto')
+        .leftJoinAndSelect('j.tecnicoResponsable', 'tecnico')
+        .leftJoinAndSelect('j.meta', 'meta')
+        .leftJoinAndSelect('j.vereda', 'vereda')
+        .orderBy('j.creadoEn', 'DESC')
+        .addOrderBy('j.id', 'DESC')
+        .offset((pagina - 1) * limite)
+        .limit(limite)
+        .getMany(),
+    ]);
+    for (const { estado, cantidad } of conteos) {
+      const n = Number(cantidad);
+      if (estado === EstadoFuncional.BORRADOR) contadores.borradores += n;
+      if (estado === EstadoFuncional.EN_REVISION) {
+        contadores.enRevision += n;
+        contadores.pendientesRevision += n;
+      }
+      if (estado === EstadoFuncional.RECHAZADO) contadores.rechazadas += n;
+      if (estado === EstadoFuncional.EN_CORRECCION)
+        contadores.enCorreccion += n;
+      if (estado === EstadoFuncional.APROBADO) contadores.aprobadas += n;
+    }
+
+    const [indicadores, rechazos] = await Promise.all([
+      this.cadena.indicadoresBandeja(
+        usuario,
+        jornadas,
+        this.esAprobador(usuario),
+      ),
+      jornadas.length
+        ? this.rejectionRepo.find({
+            where: {
+              jornadaId: In(jornadas.map((j) => j.id)),
+              status: EstadoRechazo.OPEN,
+            },
+            relations: { rejectedByUser: true },
+            order: { rejectedAt: 'DESC' },
+          })
+        : Promise.resolve([]),
+    ]);
 
     return {
       vista,
       contadores,
+      total,
+      pagina,
+      limite,
+      hayMas: pagina * limite < total,
       items: jornadas.map((j) => ({
         id: j.id,
         fecha: j.fecha,
@@ -1155,7 +1169,8 @@ export class AprobacionesService {
   }
 
   async contadores(usuario: Usuario) {
-    const bandeja = await this.bandeja(usuario, {});
+    // Los contadores no dependen de la página; basta con un item.
+    const bandeja = await this.bandeja(usuario, { limite: 1 });
     return bandeja.contadores;
   }
 

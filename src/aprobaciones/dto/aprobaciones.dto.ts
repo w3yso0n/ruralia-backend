@@ -155,4 +155,23 @@ export class FiltrosBandejaDto {
   @IsOptional()
   @IsString()
   vista?: 'tecnico' | 'supervisor' | 'coordinacion';
+
+  @ApiPropertyOptional({ description: 'Número de página', default: 1 })
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  @IsOptional()
+  pagina?: number;
+
+  @ApiPropertyOptional({
+    description: 'Cantidad de jornadas por página',
+    default: 30,
+    maximum: 100,
+  })
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  @Max(100)
+  @IsOptional()
+  limite?: number;
 }
