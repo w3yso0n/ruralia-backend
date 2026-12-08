@@ -317,12 +317,15 @@ export class DashboardService {
       .addGroupBy('mes');
     this.aplicarProyecto(jornadasPorMesQb, alcance);
 
+    // Los formularios de una jornada cuentan en el mes de la jornada (que un
+    // administrador puede haber movido); los envíos sin jornada, por su envío.
+    const fechaFormulario = 'COALESCE(jornada.fecha, envio.enviado_en::date)';
     const formulariosPorMesQb = this.envioRepository
       .createQueryBuilder('envio')
-      .select(`EXTRACT(YEAR FROM envio.enviado_en)`, 'anio')
-      .addSelect(`EXTRACT(MONTH FROM envio.enviado_en)`, 'mes')
+      .select(`EXTRACT(YEAR FROM ${fechaFormulario})`, 'anio')
+      .addSelect(`EXTRACT(MONTH FROM ${fechaFormulario})`, 'mes')
       .addSelect('COUNT(*)', 'total')
-      .where('envio.enviado_en >= :inicio', { inicio })
+      .where(`${fechaFormulario} >= :inicio`, { inicio })
       .groupBy('anio')
       .addGroupBy('mes');
     if (id || alcance.permitidos) {

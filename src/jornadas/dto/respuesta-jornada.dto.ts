@@ -149,9 +149,30 @@ export class RespuestaJornadaDto {
   @Expose()
   id: string;
 
-  @ApiProperty({ description: 'Fecha de la jornada' })
+  @ApiProperty({
+    description:
+      'Fecha de la jornada (la que cuenta en métricas y filtros; puede haberla cambiado un administrador)',
+  })
   @Expose()
   fecha: Date;
+
+  @ApiPropertyOptional({
+    description: 'Fecha antes del cambio hecho por un administrador',
+  })
+  @Expose()
+  fechaOriginal?: Date | null;
+
+  @ApiPropertyOptional({ description: 'Cuándo se cambió la fecha' })
+  @Expose()
+  fechaCambiadaEn?: Date | null;
+
+  @ApiPropertyOptional({ description: 'Quién cambió la fecha' })
+  @Expose()
+  fechaCambiadaPorNombre?: string | null;
+
+  @ApiPropertyOptional({ description: 'Motivo del cambio de fecha' })
+  @Expose()
+  motivoCambioFecha?: string | null;
 
   @ApiProperty({ enum: EstadoJornada, description: 'Estado de la jornada' })
   @Expose()

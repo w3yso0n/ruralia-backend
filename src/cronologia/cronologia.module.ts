@@ -7,7 +7,10 @@ import { CronologiaService } from './cronologia.service';
 import { EventoCronologia } from './entities/evento-cronologia.entity';
 
 @Module({
-  imports: [UsuariosModule, TypeOrmModule.forFeature([EventoCronologia, Proyecto])],
+  imports: [
+    UsuariosModule,
+    TypeOrmModule.forFeature([EventoCronologia, Proyecto]),
+  ],
   controllers: [CronologiaController],
   providers: [CronologiaService],
   exports: [CronologiaService, TypeOrmModule],

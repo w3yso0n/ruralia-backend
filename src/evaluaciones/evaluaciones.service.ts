@@ -591,8 +591,16 @@ export class EvaluacionesService {
         .where(sqlSoloEjecucion('jornada'))
         .andWhere('envio.usuario_id IN (:...usuarioIds)', { usuarioIds })
         .andWhere('jornada.proyecto_id = :proyectoId', { proyectoId })
-        .andWhere('envio.enviado_en >= :inicio', { inicio })
-        .andWhere('envio.enviado_en <= :fin', { fin })
+        // Por la fecha de la jornada (no la del envío): si un administrador
+        // movió la jornada a otro mes, su formulario cuenta en ese mes.
+        .andWhere('jornada.fecha >= :inicioMes', {
+          inicioMes: `${anio}-${String(mes).padStart(2, '0')}-01`,
+        })
+        .andWhere('jornada.fecha <= :finMes', {
+          finMes: `${anio}-${String(mes).padStart(2, '0')}-${String(
+            new Date(anio, mes, 0).getDate(),
+          ).padStart(2, '0')}`,
+        })
         .groupBy('envio.usuario_id')
         .getRawMany<Fila>(),
       this.rejectionRepository

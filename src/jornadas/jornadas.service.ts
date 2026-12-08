@@ -42,6 +42,7 @@ import { Usuario } from '../usuarios/entities/usuario.entity';
 import {
   ActividadJornadaDto,
   ActualizarJornadaDto,
+  CambiarFechaJornadaDto,
   AgregarBeneficiariosDto,
   AgregarMiembroEquipoDto,
   CambiarEstadoJornadaDto,
@@ -1122,8 +1123,35 @@ export class JornadasService {
           )
         : null;
 
+    // Fecha: en la edición normal solo se reprograma lo que aún no tiene
+    // trabajo de campo. Mover una jornada ya capturada a otro periodo es un
+    // caso excepcional del administrador (cambiarFecha), una por una. Las
+    // jornadas del grupo cuya fecha ya movió un administrador no se tocan.
+    const nuevaFecha = dto.fecha?.slice(0, 10);
+    const cambianFecha = nuevaFecha
+      ? objetivos.filter(
+          (o) => !o.fechaCambiadaEn && this.aDiaIso(o.fecha) !== nuevaFecha,
+        )
+      : [];
+    if (cambianFecha.length) {
+      const conEnvios = await this.envioRepository.count({
+        where: { jornada: { id: In(cambianFecha.map((o) => o.id)) } },
+      });
+      const capturadas = cambianFecha.some(
+        (o) => o.estado !== EstadoJornada.PLANIFICADA,
+      );
+      if (conEnvios || capturadas) {
+        throw new BadRequestException(
+          cambianFecha.length > 1
+            ? 'Alguna jornada del grupo ya tiene trabajo de campo registrado y su fecha no se puede reprogramar desde aquí. Un administrador puede moverlas una por una con "Cambiar fecha".'
+            : 'Esta jornada ya tiene trabajo de campo registrado y su fecha no se puede reprogramar desde aquí. Un administrador puede moverla con "Cambiar fecha".',
+        );
+      }
+    }
+    const idsCambianFecha = new Set(cambianFecha.map((o) => o.id));
+
     for (const objetivo of objetivos) {
-      if (dto.fecha !== undefined) {
+      if (dto.fecha !== undefined && idsCambianFecha.has(objetivo.id)) {
         this.validarFechaDentroDelProyecto(dto.fecha, objetivo.proyecto);
         objetivo.fecha = new Date(dto.fecha);
       }
@@ -1202,6 +1230,70 @@ export class JornadasService {
     }
 
     await this.jornadaRepository.save(objetivos);
+    return this.obtenerUna(id);
+  }
+
+  /**
+   * Cambio excepcional de fecha (solo administrador): se usa para reportar en
+   * otro periodo una jornada ya capturada, p. ej. adelantada en noviembre y
+   * reportada en diciembre. Cambia solo esta jornada, no su grupo. Métricas,
+   * filtros y reportes leen la fecha nueva; la original queda guardada y el
+   * cambio se registra en Seguimiento.
+   */
+  async cambiarFecha(
+    id: string,
+    dto: CambiarFechaJornadaDto,
+    usuario: Usuario,
+  ): Promise<RespuestaJornadaDto> {
+    const jornada = await this.jornadaRepository.findOne({
+      where: { id },
+      relations: { proyecto: true },
+    });
+    if (!jornada) {
+      throw new NotFoundException(`Jornada ${id} no encontrada`);
+    }
+    if (jornada.estado === EstadoJornada.CANCELADA) {
+      throw new BadRequestException(
+        'La jornada está cancelada; no se le cambia la fecha.',
+      );
+    }
+
+    const anterior = this.aDiaIso(jornada.fecha);
+    const nueva = dto.fecha.slice(0, 10);
+    if (anterior === nueva) {
+      throw new BadRequestException('La jornada ya tiene esa fecha.');
+    }
+    this.validarFechaDentroDelProyecto(nueva, jornada.proyecto);
+    const motivo = dto.motivo.trim();
+
+    // Se conserva la primera fecha: si se mueve varias veces, la original
+    // sigue siendo la que tenía antes de cualquier cambio.
+    if (!jornada.fechaOriginal) jornada.fechaOriginal = jornada.fecha;
+    jornada.fecha = new Date(nueva);
+    jornada.fechaCambiadaEn = new Date();
+    jornada.fechaCambiadaPorId = usuario.id;
+    jornada.fechaCambiadaPorNombre = usuario.nombreCompleto ?? null;
+    jornada.motivoCambioFecha = motivo;
+    await this.jornadaRepository.save(jornada);
+
+    await this.cronologiaService.registrar({
+      actorId: usuario.id,
+      proyectoId: jornada.proyecto.id,
+      accion: 'JORNADA_FECHA_CAMBIADA',
+      entidadTipo: 'jornada',
+      entidadId: jornada.id,
+      contextoTitulo: {
+        fechaAnterior: this.formatoFechaTitulo(anterior),
+        fechaNueva: this.formatoFechaTitulo(nueva),
+      },
+      detalle: detalleConOrigen('api', {
+        fechaAnterior: anterior,
+        fechaNueva: nueva,
+        fechaOriginal: this.aDiaIso(jornada.fechaOriginal),
+        motivo,
+      }),
+    });
+
     return this.obtenerUna(id);
   }
 

@@ -1,8 +1,4 @@
-import {
-  ForbiddenException,
-  Injectable,
-  Logger,
-} from '@nestjs/common';
+import { ForbiddenException, Injectable, Logger } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository, SelectQueryBuilder } from 'typeorm';
 import { Proyecto } from '../proyectos/entities/proyecto.entity';
@@ -16,10 +12,7 @@ import {
   ResumenCronologiaProyectoDto,
 } from './dto/respuesta-cronologia.dto';
 import { EventoCronologia } from './entities/evento-cronologia.entity';
-import {
-  ContextoTituloCronologia,
-  formatearTitulo,
-} from './formatear-titulo';
+import { ContextoTituloCronologia, formatearTitulo } from './formatear-titulo';
 import {
   AccionCronologia,
   EntidadCronologia,
@@ -224,9 +217,7 @@ export class CronologiaService {
    */
   async listarActoresVisibles(
     consultante: Usuario,
-  ): Promise<
-    Array<{ id: string; nombreCompleto: string; correo: string }>
-  > {
+  ): Promise<Array<{ id: string; nombreCompleto: string; correo: string }>> {
     if (usuarioTieneAccesoTotal(consultante)) {
       const filas: Array<{
         id: string;

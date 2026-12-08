@@ -34,6 +34,7 @@ import {
 } from './dto/asistencia-jornada.dto';
 import {
   ActualizarJornadaDto,
+  CambiarFechaJornadaDto,
   AgregarBeneficiariosDto,
   AgregarMiembroEquipoDto,
   CambiarEstadoJornadaDto,
@@ -262,6 +263,22 @@ export class JornadasController {
     @UsuarioActual() usuario: Usuario,
   ): Promise<RespuestaJornadaDto> {
     return this.jornadasService.obtenerUna(id, usuario);
+  }
+
+  @Patch(':id/fecha')
+  @RequierePermisos('jornadas.cambiar_fecha')
+  @ApiOperation({
+    summary:
+      'Cambiar la fecha de una jornada ya capturada para reportarla en otro periodo (solo administrador). Queda registrado en Seguimiento.',
+  })
+  @ApiResponse({ status: 200, type: RespuestaJornadaDto })
+  async cambiarFecha(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: CambiarFechaJornadaDto,
+    @UsuarioActual() usuario: Usuario,
+  ): Promise<RespuestaJornadaDto> {
+    await this.jornadasService.assertAccesoJornada(id, usuario);
+    return this.jornadasService.cambiarFecha(id, dto, usuario);
   }
 
   @Patch(':id')

@@ -219,10 +219,9 @@ async function main(): Promise<void> {
         `DELETE FROM jornada_actividades WHERE jornada_id = ANY($1::uuid[])`,
         [jornadaIdsPrevios],
       );
-      await client.query(
-        `DELETE FROM jornadas WHERE id = ANY($1::uuid[])`,
-        [jornadaIdsPrevios],
-      );
+      await client.query(`DELETE FROM jornadas WHERE id = ANY($1::uuid[])`, [
+        jornadaIdsPrevios,
+      ]);
     }
 
     await client.query(

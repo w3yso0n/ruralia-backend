@@ -37,8 +37,35 @@ export class Jornada {
   @PrimaryGeneratedColumn('uuid')
   id: string;
 
+  /**
+   * Fecha con la que la jornada cuenta en métricas, filtros, reportes y
+   * evaluaciones. Normalmente es la programada; un administrador puede
+   * cambiarla para reportarla en otro periodo (ver fechaOriginal).
+   */
   @Column({ type: 'date' })
   fecha: Date;
+
+  /** Fecha que tenía antes del primer cambio hecho por un administrador. */
+  @Column({ name: 'fecha_original', type: 'date', nullable: true })
+  fechaOriginal: Date | null;
+
+  @Column({ name: 'fecha_cambiada_en', type: 'timestamptz', nullable: true })
+  fechaCambiadaEn: Date | null;
+
+  @Column({ name: 'fecha_cambiada_por_id', type: 'uuid', nullable: true })
+  fechaCambiadaPorId: string | null;
+
+  /** Snapshot del nombre de quien cambió la fecha. */
+  @Column({
+    name: 'fecha_cambiada_por_nombre',
+    type: 'varchar',
+    length: 200,
+    nullable: true,
+  })
+  fechaCambiadaPorNombre: string | null;
+
+  @Column({ name: 'motivo_cambio_fecha', type: 'text', nullable: true })
+  motivoCambioFecha: string | null;
 
   @Column({
     type: 'enum',

@@ -14,6 +14,7 @@ import {
   IsUUID,
   MaxLength,
   Min,
+  MinLength,
   ValidateNested,
 } from 'class-validator';
 import { EstadoJornada } from '../enums/estado-jornada.enum';
@@ -318,4 +319,22 @@ export class AgregarMiembroEquipoDto {
   @ApiProperty({ description: 'ID del usuario a agregar al equipo' })
   @IsUUID('4')
   usuarioId: string;
+}
+
+export class CambiarFechaJornadaDto {
+  @ApiProperty({
+    description: 'Nueva fecha de la jornada (YYYY-MM-DD)',
+    example: '2026-12-02',
+  })
+  @IsDateString()
+  fecha: string;
+
+  @ApiProperty({
+    description:
+      'Por qué se cambia (p. ej. se adelantó en noviembre y se reporta en diciembre)',
+  })
+  @IsString()
+  @MinLength(5)
+  @MaxLength(500)
+  motivo: string;
 }

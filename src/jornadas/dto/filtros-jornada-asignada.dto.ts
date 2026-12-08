@@ -4,7 +4,10 @@ import { IsEnum, IsInt, IsOptional, IsUUID, Max, Min } from 'class-validator';
 import { EstadoJornada } from '../enums/estado-jornada.enum';
 
 export class FiltrosJornadaAsignadaDto {
-  @ApiPropertyOptional({ enum: EstadoJornada, description: 'Filtrar por estado' })
+  @ApiPropertyOptional({
+    enum: EstadoJornada,
+    description: 'Filtrar por estado',
+  })
   @IsEnum(EstadoJornada)
   @IsOptional()
   estado?: EstadoJornada;
@@ -14,7 +17,11 @@ export class FiltrosJornadaAsignadaDto {
   @IsOptional()
   proyectoId?: string;
 
-  @ApiPropertyOptional({ description: 'Número de página', default: 1, minimum: 1 })
+  @ApiPropertyOptional({
+    description: 'Número de página',
+    default: 1,
+    minimum: 1,
+  })
   @Type(() => Number)
   @IsInt()
   @Min(1)

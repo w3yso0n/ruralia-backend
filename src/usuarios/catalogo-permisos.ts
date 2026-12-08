@@ -253,6 +253,11 @@ export const CATALOGO_PERMISOS: DefinicionPermiso[] = [
         descripcion: 'Cambiar estado de ejecución de jornadas',
       },
       {
+        accion: 'cambiar_fecha',
+        descripcion:
+          'Cambiar la fecha de una jornada ya capturada para reportarla en otro periodo',
+      },
+      {
         accion: 'enviar_revision',
         descripcion: 'Enviar o reenviar jornadas a revisión',
       },
@@ -579,6 +584,7 @@ const PERMISOS_OPERATIVOS: string[] = CATALOGO_PERMISOS.map(
 ).filter(
   (clave) =>
     clave !== 'proyectos.configurar_aprobaciones' &&
+    clave !== 'jornadas.cambiar_fecha' &&
     !PERMISOS_LINEA_BASE.includes(clave),
 );
 
@@ -588,6 +594,8 @@ const PERMISOS_ADMINISTRADOR: string[] = [
     ...PERMISOS_OPERATIVOS,
     'proyectos.configurar_aprobaciones',
     'formularios.corregir_respuestas',
+    // Caso excepcional acordado con el cliente: solo el administrador.
+    'jornadas.cambiar_fecha',
     ...PERMISOS_LINEA_BASE,
   ]),
 ];
@@ -599,6 +607,7 @@ const PERMISOS_ADMINISTRADOR: string[] = [
  */
 export const PERMISOS_NUEVOS_POR_ROL: Record<string, RolSistema[]> = {
   'formularios.corregir_respuestas': [RolSistema.ADMINISTRADOR],
+  'jornadas.cambiar_fecha': [RolSistema.ADMINISTRADOR],
   'lineas_productivas.administrar': [
     RolSistema.ADMINISTRADOR,
     RolSistema.PROFESIONAL_OFICINA_PROYECTOS,

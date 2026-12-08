@@ -75,7 +75,11 @@ export async function migrarJornadaHistorialAntesDeSync(): Promise<void> {
       const necesitaLimpieza =
         (await tieneColumna(client, 'jornada_beneficiarios', 'id')) ||
         (await tieneColumna(client, 'jornada_beneficiarios', 'nombres')) ||
-        (await tieneColumna(client, 'jornada_beneficiarios', 'origen_registro'));
+        (await tieneColumna(
+          client,
+          'jornada_beneficiarios',
+          'origen_registro',
+        ));
 
       if (necesitaLimpieza) {
         // Recrear join puro conservando pares únicos (jornada_id, beneficiario_id)

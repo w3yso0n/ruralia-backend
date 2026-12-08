@@ -2,6 +2,8 @@ import { AccionCronologia } from './tipos-cronologia';
 
 export interface ContextoTituloCronologia {
   nombreJornadaFecha?: string;
+  fechaAnterior?: string;
+  fechaNueva?: string;
   estadoAnterior?: string;
   estadoNuevo?: string;
   nombrePlantilla?: string;
@@ -23,6 +25,10 @@ export function formatearTitulo(
         return `Cambió jornada de ${contexto.estadoAnterior} a ${contexto.estadoNuevo}`;
       }
       return 'Cambió el estado de una jornada';
+    case 'JORNADA_FECHA_CAMBIADA':
+      return contexto.fechaAnterior && contexto.fechaNueva
+        ? `Cambió la fecha de una jornada del ${contexto.fechaAnterior} al ${contexto.fechaNueva}`
+        : 'Cambió la fecha de una jornada';
     case 'JORNADA_CANCELADA':
       return contexto.nombreJornadaFecha
         ? `Canceló jornada del ${contexto.nombreJornadaFecha}`
