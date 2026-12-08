@@ -1,6 +1,9 @@
 import { FaseFormulario } from '../formularios/enums/fase-formulario.enum';
 import { esLineaBase } from './utils/fase-jornada';
-import { valorLegibleAdjunto } from '../common/utils/data-url';
+import { leerDataUrl, valorLegibleAdjunto } from '../common/utils/data-url';
+import { existsSync } from 'fs';
+import { readFile } from 'fs/promises';
+import { join } from 'path';
 import {
   BadRequestException,
   ForbiddenException,
@@ -77,6 +80,14 @@ import {
 } from './utils/serializar-jornada';
 import { sumarEjecutadoPorMeta } from './utils/calcular-ejecutado-meta';
 import { generarPdfAsistenciaJornada } from './utils/generar-pdf-asistencia';
+import {
+  etiquetaTipoOracion,
+  fechaDdMmAaaa,
+  generarPdfReporteJornada,
+  numeroConMiles,
+  type CampoReporte,
+  type EnvioReporte,
+} from './utils/generar-pdf-reporte-jornada';
 import {
   SituacionJornada,
   sqlSituacionJornada,
@@ -1953,7 +1964,7 @@ export class JornadasService {
         vereda: true,
         municipio: true,
         geocerca: true,
-        meta: { proceso: true },
+        meta: { proceso: { subactividad: { actividad: true } } },
         tecnicoResponsable: true,
       },
     });
@@ -2018,120 +2029,264 @@ export class JornadasService {
       });
     }
 
-    const cabecera: Array<{
-      etiqueta: string;
-      valor: string | null;
-      esFirma?: boolean;
-      tipoCampo?: string;
-    }> = [];
-    const tablas: Array<{
-      titulo?: string;
-      columnas: Array<{ clave: string; etiqueta: string; esFirma?: boolean }>;
-      filas: Array<Record<string, string | null>>;
-    }> = [];
+    return this.armarReporteJornada(jornada, envios);
+  }
 
-    const variosEnvios = envios.length > 1;
-    let totalRespuestas = 0;
+  /**
+   * PDF "Reporte de jornada" (diseño A + C). Clasifica cada respuesta por su
+   * tipo y deja al generador la presentación; nunca depende de preguntas
+   * concretas del formulario.
+   */
+  private async armarReporteJornada(
+    jornada: Jornada,
+    envios: EnvioFormulario[],
+  ): Promise<Buffer> {
+    const meta = jornada.meta;
+    const subactividad = meta?.proceso?.subactividad;
+    const beneficiarioJornada = envios.find(
+      (e) => e.beneficiario,
+    )?.beneficiario;
+    const nombreBeneficiario = beneficiarioJornada
+      ? `${beneficiarioJornada.nombres} ${beneficiarioJornada.apellidos}`.trim()
+      : null;
+    const agente =
+      jornada.tecnicoResponsableNombre ||
+      jornada.tecnicoResponsable?.nombreCompleto ||
+      null;
+
+    let fechaVisita: string | null = null;
+    const enviosReporte: EnvioReporte[] = [];
 
     for (const envio of envios) {
       const plantilla = envio.plantillaFormulario;
       if (!plantilla) continue;
-
-      const campos = (plantilla.campos ?? [])
-        .slice()
-        .sort((a, b) => a.orden - b.orden);
-      const camposTabla = campos.filter((c) => c.tipoCampo === TipoCampo.TABLA);
-      const camposSimples = campos.filter(
-        (c) => c.tipoCampo !== TipoCampo.TABLA,
-      );
-
       const respuestas = await this.respuestaRepository.find({
         where: { envioFormulario: { id: envio.id } },
       });
-
-      // Formulario por persona: cada bloque del PDF lleva el nombre del beneficiario.
       const persona = envio.beneficiario
         ? `${envio.beneficiario.nombres} ${envio.beneficiario.apellidos}`.trim()
-        : '';
-      const prefijo = variosEnvios
-        ? `${plantilla.nombre}${
-            persona
-              ? ` · ${persona}`
-              : envio.indiceFila > 0
-                ? ` · fila ${envio.indiceFila + 1}`
-                : ''
-          }`
-        : persona;
+        : null;
+      const campos: CampoReporte[] = [];
 
-      for (const campo of camposSimples) {
+      const ordenados = (plantilla.campos ?? [])
+        .slice()
+        .sort((a, b) => a.orden - b.orden);
+      for (const campo of ordenados) {
         const resp = respuestas.find((r) => r.claveCampo === campo.clave);
-        cabecera.push({
-          etiqueta: prefijo ? `${prefijo} · ${campo.etiqueta}` : campo.etiqueta,
-          valor: resp ? this.valorRespuestaTexto(resp) : null,
-          esFirma: campo.tipoCampo === TipoCampo.FIRMA,
-          tipoCampo: campo.tipoCampo,
+        const etiqueta = etiquetaTipoOracion(campo.etiqueta);
+        const opciones = campo.opciones ?? {};
+        const seccion =
+          typeof opciones.seccion === 'string' ? opciones.seccion : null;
+
+        if (campo.tipoCampo === TipoCampo.TABLA) {
+          const columnas = this.columnasDeTabla(campo);
+          const brutas =
+            resp?.valorJson && Array.isArray(resp.valorJson.filas)
+              ? (resp.valorJson.filas as Record<string, unknown>[])
+              : [];
+          campos.push({
+            etiqueta,
+            tipo: 'TABLA',
+            valor: null,
+            seccion,
+            tabla: {
+              columnas: columnas.map((c) => ({
+                clave: c.clave,
+                etiqueta: etiquetaTipoOracion(c.etiqueta),
+              })),
+              filas: brutas.map((fila) => {
+                const mapa: Record<string, string | null> = {};
+                for (const col of columnas) {
+                  const v = fila[col.clave];
+                  mapa[col.clave] =
+                    v == null || v === ''
+                      ? null
+                      : typeof v === 'boolean'
+                        ? v
+                          ? 'Sí'
+                          : 'No'
+                        : String(v);
+                }
+                return mapa;
+              }),
+            },
+          });
+          continue;
+        }
+
+        if (
+          campo.tipoCampo === TipoCampo.FOTO ||
+          campo.tipoCampo === TipoCampo.FIRMA
+        ) {
+          const esFirma = campo.tipoCampo === TipoCampo.FIRMA;
+          const crudo = resp?.urlArchivo ?? resp?.valorTexto ?? null;
+          const imagen = crudo
+            ? await this.imagenParaPdf(crudo, esFirma ? 'png' : 'jpeg')
+            : null;
+          campos.push({
+            etiqueta,
+            tipo: esFirma ? 'FIRMA' : 'FOTO',
+            valor: crudo ? 'imagen' : null,
+            imagen,
+            seccion,
+            firmante: esFirma
+              ? this.firmanteDeEtiqueta(campo.etiqueta, {
+                  beneficiario: persona ?? nombreBeneficiario,
+                  documento: (envio.beneficiario ?? beneficiarioJornada)
+                    ?.numeroDocumento,
+                  agente,
+                })
+              : null,
+          });
+          continue;
+        }
+
+        const valor = resp ? this.valorParaReporte(campo, resp) : null;
+        if (
+          campo.tipoCampo === TipoCampo.FECHA &&
+          valor &&
+          !fechaVisita &&
+          /visita/i.test(campo.etiqueta)
+        ) {
+          fechaVisita = valor;
+        }
+        campos.push({
+          etiqueta,
+          // Texto largo a ancho completo (sección 8 del diseño).
+          tipo:
+            campo.tipoCampo === TipoCampo.TEXTO && (valor?.length ?? 0) > 120
+              ? 'TEXTO_LARGO'
+              : 'CAMPO',
+          valor,
+          seccion,
         });
-        if (resp) totalRespuestas += 1;
       }
 
-      for (const campoTabla of camposTabla) {
-        const resp = respuestas.find((r) => r.claveCampo === campoTabla.clave);
-        const columnasDef = this.columnasDeTabla(campoTabla);
-        const filasBrutas =
-          resp?.valorJson && Array.isArray(resp.valorJson.filas)
-            ? (resp.valorJson.filas as Record<string, unknown>[])
-            : [];
-
-        const filas = filasBrutas.map((fila) => {
-          const mapa: Record<string, string | null> = {};
-          for (const col of columnasDef) {
-            const v = fila[col.clave];
-            if (v == null || v === '') {
-              mapa[col.clave] = null;
-            } else if (typeof v === 'boolean') {
-              mapa[col.clave] = v ? 'Sí' : 'No';
-            } else {
-              mapa[col.clave] = String(v);
-            }
-          }
-          return mapa;
-        });
-
-        tablas.push({
-          titulo: prefijo
-            ? `${prefijo} · ${campoTabla.etiqueta}`
-            : campoTabla.etiqueta,
-          columnas: columnasDef.map((c) => ({
-            clave: c.clave,
-            etiqueta: c.etiqueta,
-            esFirma: c.tipoCampo === 'FIRMA',
-          })),
-          filas,
-        });
-        totalRespuestas += filas.length;
-      }
+      enviosReporte.push({
+        titulo:
+          envios.length > 1
+            ? persona ||
+              (envio.indiceFila > 0
+                ? `${plantilla.nombre} · fila ${envio.indiceFila + 1}`
+                : plantilla.nombre)
+            : null,
+        campos,
+      });
     }
 
-    const primeraPlantilla = envios[0]?.plantillaFormulario?.nombre;
+    const plantillaNombre =
+      envios[0]?.plantillaFormulario?.nombre ?? 'Formulario de campo';
+    const lugar =
+      jornada.geocerca?.nombre ??
+      ([jornada.vereda?.nombre, jornada.municipio?.nombre]
+        .filter(Boolean)
+        .join(' · ') ||
+        null);
+    const unidades =
+      jornada.cantidadEjecutada != null
+        ? `${numeroConMiles(String(Number(jornada.cantidadEjecutada)))} ${
+            meta?.unidadMedida ?? ''
+          }`.trim()
+        : null;
 
-    return generarPdfAsistenciaJornada({
-      ...basePdf,
-      plantillaNombre:
-        envios.length === 1 && primeraPlantilla
-          ? primeraPlantilla
-          : `${envios.length} envío(s) de formulario`,
-      resumenPie: `${totalRespuestas} respuesta(s)`,
-      cabecera:
-        cabecera.length > 0
-          ? cabecera
-          : [
-              {
-                etiqueta: 'Estado del formulario',
-                valor: 'Sin campos de respuesta en los envíos',
-              },
-            ],
-      tablas,
+    return generarPdfReporteJornada({
+      titulo: 'REPORTE DE JORNADA',
+      subtitulo: `${plantillaNombre} · Anexo al informe mensual`,
+      proyecto: jornada.proyecto?.nombre ?? 'Proyecto',
+      actividad: subactividad?.actividad?.nombre ?? null,
+      subactividadMeta:
+        [subactividad?.nombre, meta?.nombre].filter(Boolean).join(' / ') ||
+        null,
+      codigo: jornada.id.slice(0, 8).toUpperCase(),
+      fechaJornada: fechaDdMmAaaa(this.aDiaIso(jornada.fecha)),
+      agente,
+      fechaVisita,
+      beneficiario: nombreBeneficiario,
+      veredaUnidades: [lugar, unidades].filter(Boolean).join(' / ') || null,
+      observacionesJornada: jornada.observaciones,
+      envios: enviosReporte,
+      acento: process.env.REPORTE_JORNADA_ACENTO || undefined,
+      generadoEn: new Date(),
     });
+  }
+
+  /** Valor legible de una respuesta según el formato del diseño. */
+  private valorParaReporte(
+    campo: CampoFormulario,
+    resp: RespuestaFormulario,
+  ): string | null {
+    if (campo.tipoCampo === TipoCampo.VEREDA_PDET) {
+      const nombre = (resp.valorJson as { nombre?: unknown } | null)?.nombre;
+      if (typeof nombre === 'string') return nombre;
+    }
+    const valor = this.valorRespuestaTexto(resp);
+    if (valor == null || !valor.trim() || valor.trim() === '—') return null;
+    if (campo.tipoCampo === TipoCampo.FECHA) return fechaDdMmAaaa(valor);
+    if (campo.tipoCampo === TipoCampo.NUMERO) return numeroConMiles(valor);
+    return valor.trim();
+  }
+
+  /**
+   * Nombre de quien firma, solo si se puede asociar con certeza por la
+   * etiqueta. Si no, el PDF muestra solo el rol (no se inventan nombres).
+   */
+  private firmanteDeEtiqueta(
+    etiqueta: string,
+    personas: {
+      beneficiario?: string | null;
+      documento?: string | null;
+      agente?: string | null;
+    },
+  ): string | null {
+    const texto = etiqueta.toLowerCase();
+    if (/benefici|atiende|productor|usuario/.test(texto)) {
+      if (!personas.beneficiario) return null;
+      return personas.documento
+        ? `${personas.beneficiario} · C.C. ${personas.documento}`
+        : personas.beneficiario;
+    }
+    if (/t[eé]cnico|responsable|agente|profesional|extensionista/.test(texto)) {
+      return personas.agente ?? null;
+    }
+    return null;
+  }
+
+  /**
+   * Imagen de una respuesta (data URL o archivo en disco) lista para PDFKit:
+   * se convierte a JPEG (fotos) o PNG (firmas, conserva transparencia) y se
+   * reduce para que el PDF no pese de más.
+   */
+  private async imagenParaPdf(
+    valor: string,
+    formato: 'jpeg' | 'png',
+  ): Promise<Buffer | null> {
+    let original: Buffer | null = null;
+    const data = leerDataUrl(valor);
+    if (data) {
+      if (!data.mime.startsWith('image/')) return null;
+      original = Buffer.from(data.base64, 'base64');
+    } else if (!/^https?:\/\//i.test(valor)) {
+      const base = process.env.RUTA_SUBIDAS || join(process.cwd(), 'subidas');
+      const candidatos = [
+        valor,
+        join(process.cwd(), valor),
+        join(base, valor.replace(/^subidas[/\\]/, '')),
+      ];
+      const ruta = candidatos.find((c) => existsSync(c));
+      if (ruta) original = await readFile(ruta);
+    }
+    if (!original) return null;
+    try {
+      const sharp = (await import('sharp')).default;
+      const img = sharp(original)
+        .rotate()
+        .resize(1400, 1400, { fit: 'inside', withoutEnlargement: true });
+      return formato === 'png'
+        ? await img.png().toBuffer()
+        : await img.jpeg({ quality: 80 }).toBuffer();
+    } catch {
+      return null;
+    }
   }
 
   private columnasDeTabla(campo: CampoFormulario): Array<{
