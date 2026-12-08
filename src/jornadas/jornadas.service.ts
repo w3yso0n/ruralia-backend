@@ -8,7 +8,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { DataSource, In, Repository } from 'typeorm';
+import { DataSource, In, Repository, SelectQueryBuilder } from 'typeorm';
 import { randomUUID } from 'crypto';
 import { Actividad } from '../actividades/entities/actividad.entity';
 import { Meta } from '../actividades/entities/meta.entity';
@@ -76,7 +76,32 @@ import {
 } from './utils/serializar-jornada';
 import { sumarEjecutadoPorMeta } from './utils/calcular-ejecutado-meta';
 import { generarPdfAsistenciaJornada } from './utils/generar-pdf-asistencia';
+import {
+  SituacionJornada,
+  sqlSituacionJornada,
+} from './utils/situacion-jornada';
 import { leerPuntoGps } from '../beneficiarios/utils/ubicacion-beneficiario';
+
+/** Tope de jornadas en una descarga de lo filtrado (igual que el ZIP). */
+const LIMITE_IDS_FILTRADAS = 5000;
+
+interface JornadaResumida {
+  id: string;
+  fecha: string;
+  nombre: string | null;
+}
+
+export interface ResumenJornadas {
+  /** Jornadas que cumplen los filtros, sin contar canceladas. */
+  total: number;
+  porSituacion: Record<SituacionJornada, number>;
+  /** Planificadas cuya fecha ya pasó y siguen sin trabajo de campo. */
+  planificadasVencidas: number;
+  /** Agentes distintos con jornadas (sin canceladas). */
+  agentes: number;
+  proxima: JornadaResumida | null;
+  ultimaAprobada: JornadaResumida | null;
+}
 
 const TRANSICIONES_VALIDAS: Partial<Record<EstadoJornada, EstadoJornada[]>> = {
   [EstadoJornada.PLANIFICADA]: [
@@ -551,67 +576,11 @@ export class JornadasService {
     const query = this.jornadaRepository
       .createQueryBuilder('jornada')
       .select(['jornada.id', 'jornada.fecha'])
-      .orderBy('jornada.fecha', 'DESC');
+      .orderBy('jornada.fecha', 'DESC')
+      .addOrderBy('jornada.id', 'DESC');
 
-    const fase = filtros.fase ?? FaseFormulario.EJECUCION;
-    if (fase !== 'TODAS') {
-      query.andWhere('jornada.fase = :fase', { fase });
-    }
-
-    if (filtros.proyectoId) {
-      query.andWhere('jornada.proyecto_id = :proyectoId', {
-        proyectoId: filtros.proyectoId,
-      });
-    }
-
-    if (filtros.actividadId) {
-      query.andWhere(
-        'EXISTS (SELECT 1 FROM jornada_actividades jax WHERE jax.jornada_id = jornada.id AND jax.actividad_id = :actividadId)',
-        { actividadId: filtros.actividadId },
-      );
-    }
-
-    if (filtros.estado) {
-      query.andWhere('jornada.estado = :estado', { estado: filtros.estado });
-    }
-
-    if (filtros.fechaDesde) {
-      query.andWhere('jornada.fecha >= :fechaDesde', {
-        fechaDesde: filtros.fechaDesde,
-      });
-    }
-
-    if (filtros.fechaHasta) {
-      query.andWhere('jornada.fecha <= :fechaHasta', {
-        fechaHasta: filtros.fechaHasta,
-      });
-    }
-
-    if (filtros.usuarioId) {
-      query.andWhere(
-        '(jornada.tecnico_responsable_id = :usuarioId OR EXISTS (SELECT 1 FROM jornada_equipo je WHERE je.jornada_id = jornada.id AND je.usuario_id = :usuarioId))',
-        { usuarioId: filtros.usuarioId },
-      );
-    }
-
-    if (usuarioActual && !usuarioTieneAccesoTotal(usuarioActual)) {
-      if (usuarioSoloJornadasAsignadas(usuarioActual)) {
-        query.andWhere(
-          '(jornada.tecnico_responsable_id = :actualId OR EXISTS (SELECT 1 FROM jornada_equipo jea WHERE jea.jornada_id = jornada.id AND jea.usuario_id = :actualId))',
-          { actualId: usuarioActual.id },
-        );
-      } else {
-        const visibles =
-          (await this.alcanceTerritorialService.idsProyectosVisibles(
-            usuarioActual,
-          )) ?? [];
-        if (!visibles.length) {
-          return aRespuestaPaginadaJornadas([], 0, pagina, limite);
-        }
-        query.andWhere('jornada.proyecto_id IN (:...visiblesIds)', {
-          visiblesIds: visibles,
-        });
-      }
+    if (!(await this.aplicarFiltrosListado(query, filtros, usuarioActual))) {
+      return aRespuestaPaginadaJornadas([], 0, pagina, limite);
     }
 
     const [filasPagina, total] = await query
@@ -657,6 +626,255 @@ export class JornadasService {
       }),
     );
     return aRespuestaPaginadaJornadas(datos, total, pagina, limite);
+  }
+
+  /**
+   * Aplica los filtros del listado sobre la tabla de jornadas (sin JOINs: solo
+   * columnas propias o EXISTS). Devuelve false si el usuario no ve ningún
+   * proyecto y la consulta no debe ejecutarse.
+   */
+  private async aplicarFiltrosListado(
+    query: SelectQueryBuilder<Jornada>,
+    filtros: FiltrosJornadaDto,
+    usuarioActual: Usuario | undefined,
+    opciones: { ignorarSituaciones?: boolean } = {},
+  ): Promise<boolean> {
+    const fase = filtros.fase ?? FaseFormulario.EJECUCION;
+    if (fase !== 'TODAS') {
+      query.andWhere('jornada.fase = :fase', { fase });
+    }
+
+    if (filtros.proyectoId) {
+      query.andWhere('jornada.proyecto_id = :proyectoId', {
+        proyectoId: filtros.proyectoId,
+      });
+    }
+
+    // Una jornada pertenece a actividad/subactividad por su meta (meta ->
+    // proceso -> subactividad -> actividad) o por la tabla jornada_actividades.
+    if (filtros.actividadId) {
+      query.andWhere(
+        `(EXISTS (SELECT 1 FROM jornada_actividades jax WHERE jax.jornada_id = jornada.id AND jax.actividad_id = :actividadId)
+          OR EXISTS (SELECT 1 FROM metas mfa
+            JOIN procesos pfa ON pfa.id = mfa.proceso_id
+            JOIN subactividades sfa ON sfa.id = pfa.subactividad_id
+            WHERE mfa.id = jornada.meta_id AND sfa.actividad_id = :actividadId))`,
+        { actividadId: filtros.actividadId },
+      );
+    }
+
+    if (filtros.subactividadId) {
+      query.andWhere(
+        `(EXISTS (SELECT 1 FROM jornada_actividades jas WHERE jas.jornada_id = jornada.id AND jas.subactividad_id = :subactividadId)
+          OR EXISTS (SELECT 1 FROM metas mfs
+            JOIN procesos pfs ON pfs.id = mfs.proceso_id
+            WHERE mfs.id = jornada.meta_id AND pfs.subactividad_id = :subactividadId))`,
+        { subactividadId: filtros.subactividadId },
+      );
+    }
+
+    if (filtros.procesoId) {
+      query.andWhere(
+        'EXISTS (SELECT 1 FROM metas mfp WHERE mfp.id = jornada.meta_id AND mfp.proceso_id = :procesoId)',
+        { procesoId: filtros.procesoId },
+      );
+    }
+
+    if (filtros.estado) {
+      query.andWhere('jornada.estado = :estado', { estado: filtros.estado });
+    }
+
+    if (!opciones.ignorarSituaciones && filtros.situaciones?.length) {
+      query.andWhere(`${sqlSituacionJornada('jornada')} IN (:...situaciones)`, {
+        situaciones: filtros.situaciones,
+      });
+    }
+
+    if (filtros.fechaDesde) {
+      query.andWhere('jornada.fecha >= :fechaDesde', {
+        fechaDesde: filtros.fechaDesde,
+      });
+    }
+
+    if (filtros.fechaHasta) {
+      query.andWhere('jornada.fecha <= :fechaHasta', {
+        fechaHasta: filtros.fechaHasta,
+      });
+    }
+
+    if (filtros.usuarioId) {
+      query.andWhere(
+        '(jornada.tecnico_responsable_id = :usuarioId OR EXISTS (SELECT 1 FROM jornada_equipo je WHERE je.jornada_id = jornada.id AND je.usuario_id = :usuarioId))',
+        { usuarioId: filtros.usuarioId },
+      );
+    }
+
+    const termino = filtros.busqueda?.trim();
+    if (termino) {
+      // Sin extensión unaccent: se comparan en minúsculas y sin tildes.
+      const sinTildes = (expr: string) =>
+        `translate(lower(${expr}), 'áéíóúüñ', 'aeiouun')`;
+      const patron = `%${termino
+        .toLowerCase()
+        .normalize('NFD')
+        .replace(/[̀-ͯ]/g, '')
+        .replace(/[%_\\]/g, (c) => `\\${c}`)}%`;
+      query.andWhere(
+        `(${sinTildes('jornada.nombre')} LIKE :patron
+          OR ${sinTildes('jornada.tecnico_responsable_nombre')} LIKE :patron
+          OR EXISTS (SELECT 1 FROM metas mb WHERE mb.id = jornada.meta_id AND ${sinTildes('mb.nombre')} LIKE :patron)
+          OR EXISTS (SELECT 1 FROM veredas vb WHERE vb.id = jornada.vereda_id AND ${sinTildes('vb.nombre')} LIKE :patron)
+          OR EXISTS (SELECT 1 FROM municipios mub WHERE mub.id = jornada.municipio_id AND ${sinTildes('mub.nombre')} LIKE :patron)
+          OR EXISTS (SELECT 1 FROM jornada_beneficiarios jbb
+            JOIN beneficiarios bb ON bb.id = jbb.beneficiario_id
+            WHERE jbb.jornada_id = jornada.id
+              AND (${sinTildes("bb.nombres || ' ' || bb.apellidos")} LIKE :patron OR bb.numero_documento LIKE :patron)))`,
+        { patron },
+      );
+    }
+
+    if (usuarioActual && !usuarioTieneAccesoTotal(usuarioActual)) {
+      if (usuarioSoloJornadasAsignadas(usuarioActual)) {
+        query.andWhere(
+          '(jornada.tecnico_responsable_id = :actualId OR EXISTS (SELECT 1 FROM jornada_equipo jea WHERE jea.jornada_id = jornada.id AND jea.usuario_id = :actualId))',
+          { actualId: usuarioActual.id },
+        );
+      } else {
+        const visibles =
+          (await this.alcanceTerritorialService.idsProyectosVisibles(
+            usuarioActual,
+          )) ?? [];
+        if (!visibles.length) return false;
+        query.andWhere('jornada.proyecto_id IN (:...visiblesIds)', {
+          visiblesIds: visibles,
+        });
+      }
+    }
+    return true;
+  }
+
+  /** Ids de todas las jornadas que cumplen los filtros (para el ZIP de lo filtrado). */
+  async idsFiltradas(
+    filtros: FiltrosJornadaDto,
+    usuarioActual?: Usuario,
+  ): Promise<{ ids: string[]; total: number }> {
+    const query = this.jornadaRepository
+      .createQueryBuilder('jornada')
+      .select('jornada.id', 'id')
+      .orderBy('jornada.fecha', 'DESC')
+      .addOrderBy('jornada.id', 'DESC');
+    if (!(await this.aplicarFiltrosListado(query, filtros, usuarioActual))) {
+      return { ids: [], total: 0 };
+    }
+    const filas = await query
+      .limit(LIMITE_IDS_FILTRADAS + 1)
+      .getRawMany<{ id: string }>();
+    return {
+      ids: filas.slice(0, LIMITE_IDS_FILTRADAS).map((f) => f.id),
+      total: filas.length,
+    };
+  }
+
+  /**
+   * Conteos por situación con los mismos filtros (sin el de situación), más los
+   * datos que sirven para planear: planificadas vencidas, próxima jornada,
+   * última aprobada y agentes con jornadas.
+   */
+  async resumenFiltrado(
+    filtros: FiltrosJornadaDto,
+    usuarioActual?: Usuario,
+  ): Promise<ResumenJornadas> {
+    const porSituacion = Object.fromEntries(
+      Object.values(SituacionJornada).map((s) => [s, 0]),
+    ) as Record<SituacionJornada, number>;
+    const vacio: ResumenJornadas = {
+      total: 0,
+      porSituacion,
+      planificadasVencidas: 0,
+      agentes: 0,
+      proxima: null,
+      ultimaAprobada: null,
+    };
+
+    const base = async () => {
+      const qb = this.jornadaRepository.createQueryBuilder('jornada');
+      const ok = await this.aplicarFiltrosListado(qb, filtros, usuarioActual, {
+        ignorarSituaciones: true,
+      });
+      return ok ? qb : null;
+    };
+    const situacion = sqlSituacionJornada('jornada');
+    const hoy = new Date().toISOString().slice(0, 10);
+
+    const [qConteos, qProxima, qUltima, qAgentes] = await Promise.all([
+      base(),
+      base(),
+      base(),
+      base(),
+    ]);
+    if (!qConteos || !qProxima || !qUltima || !qAgentes) return vacio;
+
+    const [conteos, proxima, ultima, filaAgentes] = await Promise.all([
+      qConteos
+        .select(situacion, 'situacion')
+        .addSelect('COUNT(*)', 'cantidad')
+        .addSelect(
+          `COUNT(*) FILTER (WHERE ${situacion} = '${SituacionJornada.PLANIFICADA}' AND jornada.fecha < :hoy)`,
+          'vencidas',
+        )
+        .setParameter('hoy', hoy)
+        .groupBy('situacion')
+        .getRawMany<{
+          situacion: SituacionJornada;
+          cantidad: string;
+          vencidas: string;
+        }>(),
+      qProxima
+        .select(['jornada.id', 'jornada.fecha', 'jornada.nombre'])
+        .andWhere(`${situacion} = '${SituacionJornada.PLANIFICADA}'`)
+        .andWhere('jornada.fecha >= :hoyProxima', { hoyProxima: hoy })
+        .orderBy('jornada.fecha', 'ASC')
+        .getOne(),
+      qUltima
+        .select(['jornada.id', 'jornada.fecha', 'jornada.nombre'])
+        .andWhere(`${situacion} = '${SituacionJornada.APROBADA}'`)
+        .orderBy('jornada.fecha', 'DESC')
+        .getOne(),
+      // Aparte: un agente puede tener jornadas en varias situaciones.
+      qAgentes
+        .select('COUNT(DISTINCT jornada.tecnico_responsable_id)', 'agentes')
+        .andWhere(`${situacion} != '${SituacionJornada.CANCELADA}'`)
+        .getRawOne<{ agentes: string }>(),
+    ]);
+
+    let total = 0;
+    let planificadasVencidas = 0;
+    for (const fila of conteos) {
+      const n = Number(fila.cantidad);
+      porSituacion[fila.situacion] = n;
+      if (fila.situacion !== SituacionJornada.CANCELADA) total += n;
+      planificadasVencidas += Number(fila.vencidas);
+    }
+
+    const agentes = Number(filaAgentes?.agentes ?? 0);
+
+    const resumida = (j: Jornada | null) =>
+      j
+        ? {
+            id: j.id,
+            fecha: String(j.fecha).slice(0, 10),
+            nombre: j.nombre,
+          }
+        : null;
+
+    return {
+      total,
+      porSituacion,
+      planificadasVencidas,
+      agentes,
+      proxima: resumida(proxima),
+      ultimaAprobada: resumida(ultima),
+    };
   }
 
   async listarAsignadasAUsuario(

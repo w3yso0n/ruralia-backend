@@ -48,7 +48,7 @@ import {
   RespuestaJornadaDto,
   RespuestaPaginadaJornadasDto,
 } from './dto/respuesta-jornada.dto';
-import { JornadasService } from './jornadas.service';
+import { JornadasService, type ResumenJornadas } from './jornadas.service';
 
 @ApiTags('Jornadas')
 @ApiBearerAuth('bearer')
@@ -76,6 +76,32 @@ export class JornadasController {
     @UsuarioActual() usuario: Usuario,
   ): Promise<RespuestaPaginadaJornadasDto> {
     return this.jornadasService.listar(filtros, usuario);
+  }
+
+  @Get('resumen')
+  @RequierePermisos('jornadas.ver')
+  @ApiOperation({
+    summary:
+      'Conteos de jornadas por situación con los mismos filtros del listado (sin el de situación)',
+  })
+  resumenFiltrado(
+    @Query() filtros: FiltrosJornadaDto,
+    @UsuarioActual() usuario: Usuario,
+  ): Promise<ResumenJornadas> {
+    return this.jornadasService.resumenFiltrado(filtros, usuario);
+  }
+
+  @Get('ids')
+  @RequierePermisos('jornadas.ver')
+  @ApiOperation({
+    summary:
+      'Ids de todas las jornadas que cumplen los filtros (máximo 5000), para descargar lo filtrado',
+  })
+  idsFiltradas(
+    @Query() filtros: FiltrosJornadaDto,
+    @UsuarioActual() usuario: Usuario,
+  ): Promise<{ ids: string[]; total: number }> {
+    return this.jornadasService.idsFiltradas(filtros, usuario);
   }
 
   @Get('asignadas')

@@ -1,6 +1,7 @@
 import {
   Column,
   Entity,
+  Index,
   JoinColumn,
   ManyToOne,
   PrimaryGeneratedColumn,
@@ -11,6 +12,9 @@ import { EstadoEjecucionJornada } from '../enums/estado-ejecucion-jornada.enum';
 import { Jornada } from './jornada.entity';
 
 @Entity('jornada_actividades')
+@Index('IDX_jornada_actividades_jornada_id', ['jornada'])
+@Index('IDX_jornada_actividades_actividad_id', ['actividad'])
+@Index('IDX_jornada_actividades_subactividad_id', ['subactividad'])
 export class JornadaActividad {
   @PrimaryGeneratedColumn('uuid')
   id: string;
