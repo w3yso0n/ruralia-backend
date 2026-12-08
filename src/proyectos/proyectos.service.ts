@@ -13,7 +13,8 @@ import { LineasProductivasService } from '../lineas-productivas/lineas-productiv
 import { plainToInstance } from 'class-transformer';
 import { isUUID } from 'class-validator';
 import { InjectRepository } from '@nestjs/typeorm';
-import { In, QueryFailedError, Repository } from 'typeorm';
+import { In, Not, QueryFailedError, Repository } from 'typeorm';
+import { EstadoJornada } from '../jornadas/enums/estado-jornada.enum';
 import { ActividadesService } from '../actividades/actividades.service';
 import { Asociacion } from '../asociaciones/entities/asociacion.entity';
 import { Beneficiario } from '../beneficiarios/entities/beneficiario.entity';
@@ -1514,9 +1515,11 @@ export class ProyectosService {
     ] = await Promise.all([
       this.buscarProyecto(proyectoId),
       this.actividadesService.obtenerProgreso(proyectoId),
+      // Una por beneficiario; sin canceladas (igual que Jornadas y el Plan).
       this.jornadaRepository.countBy({
         proyecto: { id: proyectoId },
         ...FILTRO_EJECUCION,
+        estado: Not(EstadoJornada.CANCELADA),
       }),
       this.envioFormularioRepository
         .createQueryBuilder('envio')

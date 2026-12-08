@@ -128,6 +128,20 @@ export class RespuestaHermanoGrupoDto {
   @Expose()
   @Type(() => RespuestaResumenDto)
   tecnicoResponsable?: RespuestaResumenDto;
+
+  @ApiPropertyOptional({
+    description: 'Estado de revisión de la jornada hermana',
+  })
+  @Expose()
+  estadoFuncional?: string;
+
+  @ApiPropertyOptional({
+    type: [RespuestaResumenDto],
+    description: 'Beneficiarios de la jornada hermana (normalmente uno)',
+  })
+  @Expose()
+  @Type(() => RespuestaResumenDto)
+  beneficiarios?: RespuestaResumenDto[];
 }
 
 export class RespuestaJornadaDto {

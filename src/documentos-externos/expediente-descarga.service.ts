@@ -19,6 +19,8 @@ import { Evidencia } from '../evidencias/entities/evidencia.entity';
 import { EnvioFormulario } from '../formularios/entities/envio-formulario.entity';
 import { RespuestaFormulario } from '../formularios/entities/respuesta-formulario.entity';
 import { Jornada } from '../jornadas/entities/jornada.entity';
+import { TipoJornada } from '../jornadas/enums/tipo-jornada.enum';
+import { JornadasService } from '../jornadas/jornadas.service';
 import { Proyecto } from '../proyectos/entities/proyecto.entity';
 import { DescargarExpedienteDto } from './dto/descargar-expediente.dto';
 import { DocumentoExterno } from './entities/documento-externo.entity';
@@ -65,6 +67,7 @@ export class ExpedienteDescargaService {
 
   constructor(
     private readonly configService: ConfigService,
+    private readonly jornadasService: JornadasService,
     @InjectRepository(Jornada)
     private readonly jornadaRepo: Repository<Jornada>,
     @InjectRepository(Documento)
@@ -159,10 +162,16 @@ export class ExpedienteDescargaService {
     const usadas = new Set<string>();
     const entradas: EntradaZip[] = [];
     const filasIndice: string[][] = [];
+    // PDF del formulario que no está guardado en disco y se arma al momento.
+    const pdfsPorGenerar: { jornada: Jornada; rutaZip: string }[] = [];
+    const conEnvio = new Set(
+      envios.map((envio) => envio.jornada?.id).filter(Boolean),
+    );
 
     for (const jornada of elegidas) {
       const carpeta = this.carpetaJornada(jornada);
       const totalAntes = entradas.length;
+      let pdfGuardado = false;
       for (const documento of documentos.filter(
         (doc) => doc.jornadaId === jornada.id,
       )) {
@@ -171,12 +180,35 @@ export class ExpedienteDescargaService {
           ? this.resolverRuta(version.filePath)
           : null;
         if (!disco) continue;
+        pdfGuardado = true;
         entradas.push({
           tipo: 'archivo',
           rutaDisco: disco,
           rutaZip: this.rutaUnica(
             usadas,
             `${carpeta}/${this.segmento(documento.titulo, LARGO_ARCHIVO)}.pdf`,
+          ),
+        });
+      }
+
+      // El PDF guardado se crea al enviar a revisión y vive en el disco del
+      // servidor que lo generó. Si no está (jornada sin enviar, archivo
+      // perdido o un entorno que no comparte el disco), se arma al momento con
+      // las respuestas, igual que el botón "Descargar PDF" de la jornada.
+      if (
+        !pdfGuardado &&
+        conEnvio.has(jornada.id) &&
+        jornada.fase !== FaseFormulario.LINEA_BASE
+      ) {
+        pdfsPorGenerar.push({
+          jornada,
+          rutaZip: this.rutaUnica(
+            usadas,
+            `${carpeta}/${
+              jornada.tipo === TipoJornada.GRUPAL
+                ? 'lista-de-asistencia'
+                : 'formulario'
+            }.pdf`,
           ),
         });
       }
@@ -238,9 +270,15 @@ export class ExpedienteDescargaService {
         jornada.meta?.proceso?.nombre ?? '',
         jornada.meta?.nombre ?? '',
         String(jornada.estado ?? ''),
-        String(entradas.length - totalAntes),
+        String(
+          entradas.length -
+            totalAntes +
+            (pdfsPorGenerar.at(-1)?.jornada.id === jornada.id ? 1 : 0),
+        ),
       ]);
     }
+
+    entradas.push(...(await this.generarPdfsFaltantes(pdfsPorGenerar)));
 
     for (const externo of externos) {
       const disco = this.resolverRuta(externo.urlArchivo);
@@ -339,6 +377,41 @@ export class ExpedienteDescargaService {
     });
 
     await archive.finalize();
+  }
+
+  /**
+   * Genera los PDF faltantes de a pocos a la vez: cada uno consulta la base y
+   * arma el documento, y en lote puede haber cientos.
+   */
+  private async generarPdfsFaltantes(
+    pendientes: { jornada: Jornada; rutaZip: string }[],
+  ): Promise<EntradaZip[]> {
+    const generadas: EntradaZip[] = [];
+    const SIMULTANEOS = 4;
+    for (let i = 0; i < pendientes.length; i += SIMULTANEOS) {
+      const lote = pendientes.slice(i, i + SIMULTANEOS);
+      const resultados = await Promise.all(
+        lote.map(async ({ jornada, rutaZip }) => {
+          try {
+            const contenido =
+              jornada.tipo === TipoJornada.GRUPAL
+                ? await this.jornadasService.generarPdfAsistencia(jornada.id)
+                : await this.jornadasService.generarPdfFormulario(jornada.id);
+            const entrada: EntradaZip = { tipo: 'buffer', contenido, rutaZip };
+            return entrada;
+          } catch (error) {
+            this.logger.warn(
+              `No se pudo generar el PDF de la jornada ${jornada.id}: ${
+                error instanceof Error ? error.message : String(error)
+              }`,
+            );
+            return null;
+          }
+        }),
+      );
+      for (const entrada of resultados) if (entrada) generadas.push(entrada);
+    }
+    return generadas;
   }
 
   /** Nombres completos de cada carpeta, ya que en el ZIP van recortados. */

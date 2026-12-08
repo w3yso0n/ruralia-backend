@@ -42,7 +42,9 @@ function filtrarArchivo(
   file: Express.Multer.File,
   callback: (error: Error | null, acceptFile: boolean) => void,
 ): void {
-  const permitido = TIPOS_PERMITIDOS.some((patron) => patron.test(file.mimetype));
+  const permitido = TIPOS_PERMITIDOS.some((patron) =>
+    patron.test(file.mimetype),
+  );
 
   if (!permitido) {
     callback(
@@ -71,8 +73,7 @@ export class DocumentosExternosController {
     FileInterceptor('archivo', {
       storage: memoryStorage(),
       limits: {
-        fileSize:
-          Number(process.env.TAMANO_MAXIMO_ARCHIVO) || 50 * 1024 * 1024,
+        fileSize: Number(process.env.TAMANO_MAXIMO_ARCHIVO) || 50 * 1024 * 1024,
       },
       fileFilter: filtrarArchivo,
     }),

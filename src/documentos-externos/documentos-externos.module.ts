@@ -6,6 +6,7 @@ import { Documento } from '../documentos/entities/documento.entity';
 import { EvidenciasModule } from '../evidencias/evidencias.module';
 import { EnvioFormulario } from '../formularios/entities/envio-formulario.entity';
 import { Jornada } from '../jornadas/entities/jornada.entity';
+import { JornadasModule } from '../jornadas/jornadas.module';
 import { Proyecto } from '../proyectos/entities/proyecto.entity';
 import { DocumentosExternosController } from './documentos-externos.controller';
 import { DocumentosExternosService } from './documentos-externos.service';
@@ -26,9 +27,14 @@ import { ExpedienteService } from './expediente.service';
     AuditoriaModule,
     DocumentosModule,
     EvidenciasModule,
+    JornadasModule,
   ],
   controllers: [DocumentosExternosController, ExpedienteController],
-  providers: [DocumentosExternosService, ExpedienteService, ExpedienteDescargaService],
+  providers: [
+    DocumentosExternosService,
+    ExpedienteService,
+    ExpedienteDescargaService,
+  ],
   exports: [DocumentosExternosService],
 })
 export class DocumentosExternosModule {}

@@ -18,8 +18,7 @@ const EXTENSION_POR_MIME: Record<string, string> = {
   'application/vnd.openxmlformats-officedocument.wordprocessingml.document':
     '.docx',
   'application/vnd.ms-excel': '.xls',
-  'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet':
-    '.xlsx',
+  'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet': '.xlsx',
   'image/jpeg': '.jpg',
   'image/png': '.png',
   'image/webp': '.webp',

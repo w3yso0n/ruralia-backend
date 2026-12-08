@@ -132,12 +132,17 @@ export function aRespuestaJornada(
   );
 }
 
-export function aHermanoGrupo(jornada: Jornada): RespuestaHermanoGrupoDto {
+export function aHermanoGrupo(
+  jornada: Jornada,
+  beneficiarios: RespuestaResumenDto[] = [],
+): RespuestaHermanoGrupoDto {
   return plainToInstance(
     RespuestaHermanoGrupoDto,
     {
       id: jornada.id,
       estado: jornada.estado,
+      estadoFuncional: jornada.estadoFuncional,
+      beneficiarios,
       tecnicoResponsable: {
         id: jornada.tecnicoResponsable?.id ?? '',
         nombre:

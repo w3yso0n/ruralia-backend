@@ -553,10 +553,32 @@ export class JornadasService {
       relations: { tecnicoResponsable: true },
     });
 
+    // Nombre del beneficiario de cada hermana, en una sola consulta: sin él
+    // la interfaz solo puede rotularlas con el agente (todas iguales).
+    const filasBenef: Array<{
+      jornada_id: string;
+      id: string;
+      nombre: string;
+    }> = hermanas.length
+      ? await this.jornadaRepository.manager.query(
+          `SELECT jb.jornada_id, b.id, TRIM(b.nombres || ' ' || b.apellidos) AS nombre
+               FROM jornada_beneficiarios jb
+               JOIN beneficiarios b ON b.id = jb.beneficiario_id
+              WHERE jb.jornada_id = ANY($1)`,
+          [hermanas.map((h) => h.id)],
+        )
+      : [];
+    const benefPorJornada = new Map<string, { id: string; nombre: string }[]>();
+    for (const fila of filasBenef) {
+      const lista = benefPorJornada.get(fila.jornada_id) ?? [];
+      lista.push({ id: fila.id, nombre: fila.nombre });
+      benefPorJornada.set(fila.jornada_id, lista);
+    }
+
     for (const hermana of hermanas) {
       if (!hermana.grupoJornadaId) continue;
       const lista = porGrupo.get(hermana.grupoJornadaId) ?? [];
-      lista.push(aHermanoGrupo(hermana));
+      lista.push(aHermanoGrupo(hermana, benefPorJornada.get(hermana.id)));
       porGrupo.set(hermana.grupoJornadaId, lista);
     }
     return porGrupo;
