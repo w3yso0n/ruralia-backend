@@ -149,7 +149,19 @@ export class ProcesosService {
 
     if (dto.nombre !== undefined) meta.nombre = dto.nombre;
     if (dto.unidadMedida !== undefined) meta.unidadMedida = dto.unidadMedida;
-    if (dto.cantidadTotal !== undefined) meta.cantidadTotal = dto.cantidadTotal;
+    if (dto.cantidadTotal !== undefined) {
+      // No bajar el total por debajo de lo ya repartido por meses.
+      const repartido = (meta.periodos ?? []).reduce(
+        (suma, p) => suma + Number(p.cantidadPlaneada),
+        0,
+      );
+      if (Number(dto.cantidadTotal) < repartido) {
+        throw new BadRequestException(
+          `Ya hay ${repartido} ${meta.unidadMedida} repartidas por meses. Quita o ajusta meses antes de bajar la meta a ${dto.cantidadTotal}.`,
+        );
+      }
+      meta.cantidadTotal = dto.cantidadTotal;
+    }
     if (dto.orden !== undefined) meta.orden = dto.orden;
 
     await this.metaRepository.save(meta);
@@ -191,6 +203,12 @@ export class ProcesosService {
     if (yaExiste) {
       throw new ConflictException(mensajeDuplicado);
     }
+    await this.validarTopeMeta(
+      metaId,
+      Number(meta.cantidadTotal),
+      Number(dto.cantidadPlaneada),
+      meta.unidadMedida,
+    );
 
     const periodo = this.metaPeriodoRepository.create({
       meta: { id: metaId },
@@ -214,6 +232,34 @@ export class ProcesosService {
     }
   }
 
+  /**
+   * Los meses de una meta no pueden sumar más que su total: antes se permitía
+   * con solo un aviso y quedaban metas de 100 con 150 repartidas.
+   */
+  private async validarTopeMeta(
+    metaId: string,
+    cantidadTotal: number,
+    cantidadNueva: number,
+    unidad: string,
+    excluirPeriodoId?: string,
+  ): Promise<void> {
+    const qb = this.metaPeriodoRepository
+      .createQueryBuilder('periodo')
+      .select('COALESCE(SUM(periodo.cantidad_planeada), 0)', 'total')
+      .where('periodo.meta_id = :metaId', { metaId });
+    if (excluirPeriodoId) {
+      qb.andWhere('periodo.id != :excluirPeriodoId', { excluirPeriodoId });
+    }
+    const fila = await qb.getRawOne<{ total: string }>();
+    const yaRepartido = Number(fila?.total ?? 0);
+    const disponible = Math.max(cantidadTotal - yaRepartido, 0);
+    if (cantidadNueva > disponible) {
+      throw new BadRequestException(
+        `La meta es de ${cantidadTotal} ${unidad} y ya hay ${yaRepartido} repartidas en otros meses: solo quedan ${disponible} por repartir.`,
+      );
+    }
+  }
+
   async actualizarMetaPeriodo(
     id: string,
     dto: ActualizarMetaPeriodoDto,
@@ -226,6 +272,13 @@ export class ProcesosService {
     );
 
     if (dto.cantidadPlaneada !== undefined) {
+      await this.validarTopeMeta(
+        periodo.meta.id,
+        Number(periodo.meta.cantidadTotal),
+        Number(dto.cantidadPlaneada),
+        periodo.meta.unidadMedida,
+        periodo.id,
+      );
       periodo.cantidadPlaneada = dto.cantidadPlaneada;
     }
 

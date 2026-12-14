@@ -6,7 +6,11 @@ export interface FilaReporteEvaluacion {
   puesto: number;
   nombreCompleto: string;
   proyectoNombre?: string | null;
-  indiceEficiencia: number;
+  /** Lo ejecutado y lo asignado en sus cuotas del mes. */
+  ejecutado: number;
+  cantidadAsignada: number;
+  /** Cuánto debería llevar a la fecha para cumplir a tiempo. */
+  esperadoAlCorte: number | null;
   cumplimientoPorcentaje: number;
   conteoJornadas: number;
   jornadasAprobadas: number;
@@ -14,7 +18,6 @@ export interface FilaReporteEvaluacion {
   veredasCubiertas: number;
   jornadasConEvidencia: number;
   rechazosRevision: number;
-  ritmoEjecucion: number;
 }
 
 export interface DatosPdfEvaluaciones {
@@ -137,14 +140,14 @@ function dibujarTituloSeccion(
 
 const COLUMNAS = [
   { clave: 'nombreCompleto', etiqueta: 'Agente', ancho: 2.4 },
-  { clave: 'indiceEficiencia', etiqueta: 'Índice', ancho: 1 },
-  { clave: 'cumplimientoPorcentaje', etiqueta: 'Cumpl.', ancho: 1 },
+  { clave: 'cantidadAsignada', etiqueta: 'Lleva / cuota', ancho: 1.2 },
+  { clave: 'esperadoAlCorte', etiqueta: 'Debería hoy', ancho: 1 },
+  { clave: 'cumplimientoPorcentaje', etiqueta: 'Cumpl.', ancho: 0.9 },
   { clave: 'conteoJornadas', etiqueta: 'Jornadas', ancho: 1 },
   { clave: 'beneficiariosAtendidos', etiqueta: 'Benef.', ancho: 1 },
   { clave: 'veredasCubiertas', etiqueta: 'Veredas', ancho: 1 },
   { clave: 'jornadasConEvidencia', etiqueta: 'Evidencia', ancho: 1 },
-  { clave: 'rechazosRevision', etiqueta: 'Rechazos', ancho: 1 },
-  { clave: 'ritmoEjecucion', etiqueta: 'Ritmo', ancho: 1 },
+  { clave: 'rechazosRevision', etiqueta: 'Devueltas', ancho: 1 },
 ] as const;
 
 export function generarPdfReporteEvaluaciones(
@@ -279,16 +282,15 @@ export function generarPdfReporteEvaluaciones(
     y = doc.y + 14;
 
     // Panel de resumen
-    const lider = datos.filas[0];
     const resumenItems: Array<{ etiqueta: string; valor: string }> = [
-      { etiqueta: 'Agentes evaluados', valor: String(datos.filas.length) },
+      { etiqueta: 'Personas evaluadas', valor: String(datos.filas.length) },
       {
-        etiqueta: 'Líder del periodo',
-        valor: lider ? lider.nombreCompleto : '—',
+        etiqueta: 'Jornadas aprobadas',
+        valor: String(datos.filas.reduce((s, f) => s + f.jornadasAprobadas, 0)),
       },
       {
-        etiqueta: 'Índice del líder',
-        valor: lider ? String(lider.indiceEficiencia) : '—',
+        etiqueta: 'Devueltas a corrección',
+        valor: String(datos.filas.reduce((s, f) => s + f.rechazosRevision, 0)),
       },
       {
         etiqueta: 'Jornadas totales',
@@ -329,7 +331,7 @@ export function generarPdfReporteEvaluaciones(
 
     // Tabla de ranking
     y = asegurarEspacio(doc, y, 50, margenSup, margenInf, COLOR_MARCA);
-    y = dibujarTituloSeccion(doc, x0, y, anchoUtil, 'Ranking de productividad');
+    y = dibujarTituloSeccion(doc, x0, y, anchoUtil, 'Detalle por persona');
 
     const colNum = 24;
     const sumaAnchos = COLUMNAS.reduce((s, c) => s + c.ancho, 0);
@@ -421,14 +423,19 @@ export function generarPdfReporteEvaluaciones(
         nombreCompleto: fila.proyectoNombre
           ? `${fila.nombreCompleto}\n${fila.proyectoNombre}`
           : fila.nombreCompleto,
-        indiceEficiencia: String(fila.indiceEficiencia),
-        cumplimientoPorcentaje: `${fila.cumplimientoPorcentaje}%`,
+        cantidadAsignada:
+          fila.cantidadAsignada > 0
+            ? `${fila.ejecutado} de ${fila.cantidadAsignada}`
+            : 'Sin cuota',
+        esperadoAlCorte:
+          fila.esperadoAlCorte != null ? String(fila.esperadoAlCorte) : '—',
+        cumplimientoPorcentaje:
+          fila.cantidadAsignada > 0 ? `${fila.cumplimientoPorcentaje}%` : '—',
         conteoJornadas: `${fila.conteoJornadas} (${fila.jornadasAprobadas})`,
         beneficiariosAtendidos: String(fila.beneficiariosAtendidos),
         veredasCubiertas: String(fila.veredasCubiertas),
         jornadasConEvidencia: String(fila.jornadasConEvidencia),
         rechazosRevision: String(fila.rechazosRevision),
-        ritmoEjecucion: String(fila.ritmoEjecucion),
       };
 
       xAcum = x0 + colNum;

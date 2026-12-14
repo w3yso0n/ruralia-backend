@@ -21,12 +21,17 @@ import { RequierePermisos } from '../autenticacion/decorators/requiere-permisos.
 import { UsuarioActual } from '../autenticacion/decorators/usuario-actual.decorator';
 import { Usuario } from '../usuarios/entities/usuario.entity';
 import {
+  EliminarAsignacionesMetaDto,
   FiltrosAsignacionMetaDto,
+  FiltrosPersonalCampoDto,
   FiltrosProductividadDto,
   FiltrosSugerirRepartoDto,
   UpsertAsignacionesMetaDto,
 } from './dto/asignacion-meta.dto';
 import {
+  MetricasCoordinadorDto,
+  ResumenCuotasMesesDto,
+  PersonaCampoDto,
   ProductividadPersonaDto,
   ProductividadUsuarioDetalleDto,
   RespuestaAsignacionMetaDto,
@@ -50,6 +55,35 @@ export class EvaluacionesController {
     @Body() dto: UpsertAsignacionesMetaDto,
   ): Promise<RespuestaAsignacionMetaDto[]> {
     return this.evaluacionesService.upsertBatch(proyectoId, dto);
+  }
+
+  @Post('proyectos/:proyectoId/asignaciones/eliminar')
+  @RequierePermisos('evaluaciones.gestionar')
+  @ApiOperation({ summary: 'Quitar cuotas personales' })
+  eliminarAsignaciones(
+    @Param('proyectoId', ParseUUIDPipe) proyectoId: string,
+    @Body() dto: EliminarAsignacionesMetaDto,
+  ): Promise<{ eliminadas: number }> {
+    return this.evaluacionesService.eliminarAsignaciones(proyectoId, dto.ids);
+  }
+
+  @Get('proyectos/:proyectoId/metas/:metaId/resumen-meses')
+  @RequierePermisos('evaluaciones.ver')
+  @ApiOperation({
+    summary:
+      'Meta dividida por meses: total por persona (suma de sus cuotas mensuales)',
+  })
+  @ApiResponse({ status: 200, type: [ResumenCuotasMesesDto] })
+  resumenMeses(
+    @Param('proyectoId', ParseUUIDPipe) proyectoId: string,
+    @Param('metaId', ParseUUIDPipe) metaId: string,
+    @UsuarioActual() usuario: Usuario,
+  ): Promise<ResumenCuotasMesesDto[]> {
+    return this.evaluacionesService.resumenCuotasMeses(
+      proyectoId,
+      metaId,
+      usuario,
+    );
   }
 
   @Get('proyectos/:proyectoId/asignaciones')
@@ -86,6 +120,38 @@ export class EvaluacionesController {
       query.metaId,
       query.metaPeriodoId,
     );
+  }
+
+  @Get('proyectos/:proyectoId/personal-campo')
+  @RequierePermisos('evaluaciones.ver')
+  @ApiOperation({
+    summary:
+      'Técnicos y socioempresariales del proyecto (los que llevan cuota)',
+  })
+  @ApiResponse({ status: 200, type: [PersonaCampoDto] })
+  personalCampo(
+    @Param('proyectoId', ParseUUIDPipe) proyectoId: string,
+    @Query() query: FiltrosPersonalCampoDto,
+    @UsuarioActual() usuario: Usuario,
+  ): Promise<PersonaCampoDto[]> {
+    return this.evaluacionesService.personalDeCampo(proyectoId, usuario, {
+      metaId: query.metaId,
+      metaPeriodoId: query.metaPeriodoId,
+    });
+  }
+
+  @Get('coordinacion')
+  @RequierePermisos('evaluaciones.ver')
+  @ApiOperation({
+    summary:
+      'Coordinadores: jornadas asignadas, aprobadas y devueltas en el mes',
+  })
+  @ApiResponse({ status: 200, type: [MetricasCoordinadorDto] })
+  coordinacion(
+    @Query() filtros: FiltrosProductividadDto,
+    @UsuarioActual() usuario: Usuario,
+  ): Promise<MetricasCoordinadorDto[]> {
+    return this.evaluacionesService.metricasCoordinacion(filtros, usuario);
   }
 
   @Get('proyectos/:proyectoId/ranking')

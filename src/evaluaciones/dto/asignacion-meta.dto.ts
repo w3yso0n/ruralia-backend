@@ -16,7 +16,9 @@ export class ItemAsignacionMetaDto {
   @IsUUID('4')
   usuarioId: string;
 
-  @ApiProperty({ description: 'Cuota personal (independiente de la meta del proyecto)' })
+  @ApiProperty({
+    description: 'Cuota personal (independiente de la meta del proyecto)',
+  })
   @IsNumber()
   @Min(0)
   cantidadAsignada: number;
@@ -94,4 +96,26 @@ export class FiltrosSugerirRepartoDto {
   @IsOptional()
   @IsUUID('4')
   metaPeriodoId?: string;
+}
+
+export class FiltrosPersonalCampoDto {
+  @ApiPropertyOptional({ description: 'Meta para contar jornadas por persona' })
+  @IsOptional()
+  @IsUUID('4')
+  metaId?: string;
+
+  @ApiPropertyOptional({
+    description: 'Mes de la meta (si se omite, toda la meta)',
+  })
+  @IsOptional()
+  @IsUUID('4')
+  metaPeriodoId?: string;
+}
+
+export class EliminarAsignacionesMetaDto {
+  @ApiProperty({ type: [String], description: 'Ids de las cuotas a quitar' })
+  @IsArray()
+  @ArrayMinSize(1)
+  @IsUUID('4', { each: true })
+  ids: string[];
 }

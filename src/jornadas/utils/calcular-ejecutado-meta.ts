@@ -109,6 +109,45 @@ export async function sumarEjecutadoPorMetaYUsuario(
   return Number(resultado?.total ?? 0);
 }
 
+/**
+ * Ejecutado de una meta por responsable y mes de la jornada, en una consulta.
+ * Clave del mapa: `usuarioId:anio:mes`.
+ */
+export async function sumarEjecutadoPorUsuarioYMes(
+  jornadaRepository: Repository<Jornada>,
+  metaId: string,
+): Promise<Map<string, number>> {
+  const filas = await jornadaRepository
+    .createQueryBuilder('jornada')
+    .select('jornada.tecnico_responsable_id', 'usuarioId')
+    .addSelect('EXTRACT(YEAR FROM jornada.fecha)::int', 'anio')
+    .addSelect('EXTRACT(MONTH FROM jornada.fecha)::int', 'mes')
+    .addSelect(SQL_SUMA_EJECUTADO, 'total')
+    .where('jornada.meta_id = :metaId', { metaId })
+    .andWhere('jornada.estado != :estadoCancelada', {
+      estadoCancelada: EstadoJornada.CANCELADA,
+    })
+    .andWhere('jornada.tecnico_responsable_id IS NOT NULL')
+    .andWhere(sqlSoloEjecucion('jornada'))
+    .setParameter('estadoCompletada', EstadoJornada.COMPLETADA)
+    .setParameter('estadoAprobado', EstadoFuncional.APROBADO)
+    .groupBy('jornada.tecnico_responsable_id')
+    .addGroupBy('EXTRACT(YEAR FROM jornada.fecha)')
+    .addGroupBy('EXTRACT(MONTH FROM jornada.fecha)')
+    .getRawMany<{
+      usuarioId: string;
+      anio: number;
+      mes: number;
+      total: string;
+    }>();
+  return new Map(
+    filas.map((f) => [
+      `${f.usuarioId}:${Number(f.anio)}:${Number(f.mes)}`,
+      Number(f.total),
+    ]),
+  );
+}
+
 export async function sumarEjecutadoPorProyecto(
   jornadaRepository: Repository<Jornada>,
   proyectoId: string,

@@ -1,6 +1,7 @@
 import { existsSync, readFileSync } from 'fs';
 import { join } from 'path';
 import PDFDocument from 'pdfkit';
+import { ETIQUETA_ESTADO_CUOTA, EstadoCuota } from './ritmo-cuota';
 
 export interface FilaAsignacionFicha {
   metaNombre: string;
@@ -19,6 +20,8 @@ export interface FilaDesviacionFicha {
   cumplimientoPorcentaje: number;
   sinEjecucion: boolean;
   incumplida: boolean;
+  estado: EstadoCuota;
+  esperadoAlCorte: number | null;
 }
 
 export interface DatosPdfFichaIndividual {
@@ -161,7 +164,7 @@ function dibujarTituloSeccion(
 }
 
 const COLUMNAS_ASIGNACIONES = [
-  { clave: 'metaNombre', etiqueta: 'Meta', ancho: 2.2 },
+  { clave: 'metaNombre', etiqueta: 'Meta', ancho: 2 },
   { clave: 'periodo', etiqueta: 'Periodo', ancho: 1.1 },
   { clave: 'cantidadAsignada', etiqueta: 'Asignado', ancho: 1 },
   { clave: 'ejecutado', etiqueta: 'Ejecutado', ancho: 1 },
@@ -169,11 +172,11 @@ const COLUMNAS_ASIGNACIONES = [
 ] as const;
 
 const COLUMNAS_DESVIACIONES = [
-  { clave: 'metaNombre', etiqueta: 'Meta', ancho: 2.2 },
+  { clave: 'metaNombre', etiqueta: 'Meta', ancho: 2 },
   { clave: 'cantidadAsignada', etiqueta: 'Asignado', ancho: 1 },
   { clave: 'ejecutado', etiqueta: 'Ejecutado', ancho: 1 },
   { clave: 'cumplimientoPorcentaje', etiqueta: '%', ancho: 0.8 },
-  { clave: 'estado', etiqueta: 'Estado', ancho: 1.2 },
+  { clave: 'estado', etiqueta: 'Estado', ancho: 1.7 },
 ] as const;
 
 function dibujarTabla<T extends object>(
@@ -540,7 +543,7 @@ export function generarPdfFichaIndividual(
           valor: String(datos.desviaciones.fallosSinEjecucion),
         },
         {
-          etiqueta: 'Incumplimientos (<100%)',
+          etiqueta: 'Incumplidas (mes cerrado)',
           valor: String(datos.desviaciones.incumplimientos),
         },
       ];
@@ -593,23 +596,24 @@ export function generarPdfFichaIndividual(
             case 'cumplimientoPorcentaje':
               return `${fila.cumplimientoPorcentaje}%`;
             case 'estado':
-              return fila.sinEjecucion
-                ? 'Sin ejecución'
-                : fila.incumplida
-                  ? 'Incumplida'
-                  : 'Cumplida';
+              // Atrasada / al día dicen cuánto debería llevar a la fecha.
+              return fila.esperadoAlCorte != null &&
+                (fila.estado === 'ATRASADA' || fila.estado === 'AL_DIA')
+                ? `${ETIQUETA_ESTADO_CUOTA[fila.estado]} (debería ${fila.esperadoAlCorte})`
+                : ETIQUETA_ESTADO_CUOTA[fila.estado];
             default:
               return '';
           }
         },
         (fila, clave) => {
           if (clave !== 'estado') return null;
-          if (fila.sinEjecucion) {
+          if (fila.estado === 'SIN_EJECUCION') {
             return { texto: COLOR_ERROR, fondo: COLOR_ERROR_FONDO };
           }
-          if (fila.incumplida) {
+          if (fila.estado === 'INCUMPLIDA' || fila.estado === 'ATRASADA') {
             return { texto: COLOR_ADVERTENCIA, fondo: COLOR_ADVERTENCIA_FONDO };
           }
+          if (fila.estado === 'EN_CURSO') return null;
           return { texto: COLOR_EXITO, fondo: COLOR_EXITO_FONDO };
         },
         'Sin cuotas en este periodo para calcular desviaciones.',
