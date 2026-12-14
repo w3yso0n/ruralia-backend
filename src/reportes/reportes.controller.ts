@@ -53,7 +53,10 @@ export class ReportesController {
   @Get('proyecto/:proyectoId/beneficiarios')
   @ApiOperation({ summary: 'Reporte de beneficiarios del proyecto' })
   @ApiQuery({ name: 'formato', required: false, enum: ['json', 'csv'] })
-  @ApiResponse({ status: 200, description: 'Lista de beneficiarios con métricas' })
+  @ApiResponse({
+    status: 200,
+    description: 'Lista de beneficiarios con métricas',
+  })
   async reporteBeneficiarios(
     @Param('proyectoId', ParseUUIDPipe) proyectoId: string,
     @Query() filtros: FiltrosReporteBeneficiariosDto & FormatoReporteDto,
@@ -66,7 +69,7 @@ export class ReportesController {
     );
     const resultado = responderFormato(
       res,
-      datos as unknown as Record<string, unknown>[],
+      datos,
       formato,
       `beneficiarios-${proyectoId}`,
     );
@@ -86,7 +89,7 @@ export class ReportesController {
     const formato = query.formato ?? 'json';
     const resultado = responderFormato(
       res,
-      datos as unknown as Record<string, unknown>[],
+      datos,
       formato,
       `avance-actividades-${proyectoId}`,
     );
@@ -106,11 +109,31 @@ export class ReportesController {
     const formato = query.formato ?? 'json';
     const resultado = responderFormato(
       res,
-      datos as unknown as Record<string, unknown>[],
+      datos,
       formato,
       `mapa-calor-${proyectoId}`,
     );
     if (formato !== 'csv') return resultado;
+  }
+
+  @Get('proyecto/:proyectoId/informe-mensual')
+  @RequierePermisos('proyectos.ver')
+  @ApiOperation({
+    summary:
+      'Datos de las tablas del informe mensual (programado, ejecutado y avance)',
+  })
+  @ApiQuery({ name: 'anio', required: false, type: Number })
+  @ApiQuery({ name: 'mes', required: false, type: Number, description: '1–12' })
+  informeMensual(
+    @Param('proyectoId', ParseUUIDPipe) proyectoId: string,
+    @Query() query: FiltrosSeguimientoDiarioDto,
+  ) {
+    const ahora = new Date();
+    return this.reportesService.informeMensual(
+      proyectoId,
+      query.anio ?? ahora.getFullYear(),
+      query.mes ?? ahora.getMonth() + 1,
+    );
   }
 
   @Get('proyecto/:proyectoId/seguimiento-excel')

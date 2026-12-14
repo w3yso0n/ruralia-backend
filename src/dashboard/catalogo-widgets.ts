@@ -22,6 +22,101 @@ const T = TamanoWidgetDashboard;
  * piezas independientes y reordenables. No agrega KPIs nuevos.
  */
 export const CATALOGO_WIDGETS: DefinicionWidget[] = [
+  // Métricas (diciembre 2026): jornadas por estado del periodo, líneas
+  // productivas, tendencia y metas en riesgo. Van primero en el layout.
+  {
+    clave: 'kpi.jornadas_realizadas',
+    titulo: 'Jornadas realizadas',
+    descripcion:
+      'Jornadas del periodo con trabajo de campo, contra el periodo anterior',
+    tipo: TipoWidgetDashboard.KPI,
+    permisoRequerido: 'proyectos.ver',
+    tamanosPermitidos: [T.PEQUENO, T.MEDIANO, T.GRANDE, T.COMPLETO],
+    tamanoPorDefecto: T.PEQUENO,
+    orden: 1,
+  },
+  {
+    clave: 'kpi.jornadas_aprobadas',
+    titulo: 'Jornadas aprobadas',
+    descripcion: 'Aprobadas en el periodo: ya cuentan para las metas',
+    tipo: TipoWidgetDashboard.KPI,
+    permisoRequerido: 'proyectos.ver',
+    tamanosPermitidos: [T.PEQUENO, T.MEDIANO, T.GRANDE, T.COMPLETO],
+    tamanoPorDefecto: T.PEQUENO,
+    orden: 2,
+  },
+  {
+    clave: 'kpi.jornadas_en_revision',
+    titulo: 'Jornadas en revisión',
+    descripcion: 'Enviadas y esperando aprobación',
+    tipo: TipoWidgetDashboard.KPI,
+    permisoRequerido: 'proyectos.ver',
+    tamanosPermitidos: [T.PEQUENO, T.MEDIANO, T.GRANDE, T.COMPLETO],
+    tamanoPorDefecto: T.PEQUENO,
+    orden: 3,
+  },
+  {
+    clave: 'kpi.jornadas_devueltas',
+    titulo: 'Jornadas devueltas',
+    descripcion: 'Rechazadas en revisión y pendientes de corregir',
+    tipo: TipoWidgetDashboard.KPI,
+    permisoRequerido: 'proyectos.ver',
+    tamanosPermitidos: [T.PEQUENO, T.MEDIANO, T.GRANDE, T.COMPLETO],
+    tamanoPorDefecto: T.PEQUENO,
+    orden: 4,
+  },
+  {
+    clave: 'grafica.jornadas_estado',
+    titulo: 'Jornadas por estado',
+    descripcion:
+      'Una barra por proyecto (o por subactividad) con sus jornadas por estado',
+    tipo: TipoWidgetDashboard.GRAFICA,
+    permisoRequerido: 'proyectos.ver',
+    tamanosPermitidos: [T.MEDIANO, T.GRANDE, T.COMPLETO],
+    tamanoPorDefecto: T.GRANDE,
+    orden: 5,
+  },
+  {
+    clave: 'grafica.lineas_productivas',
+    titulo: 'Jornadas por línea productiva',
+    descripcion: 'Aguacate, plátano, yuca... del periodo',
+    tipo: TipoWidgetDashboard.GRAFICA,
+    permisoRequerido: 'proyectos.ver',
+    tamanosPermitidos: [T.MEDIANO, T.GRANDE, T.COMPLETO],
+    tamanoPorDefecto: T.MEDIANO,
+    orden: 6,
+  },
+  {
+    clave: 'lista.metas_riesgo',
+    titulo: 'Metas en riesgo y proyección',
+    descripcion: 'Metas por debajo del ritmo y en qué mes se cumplirían',
+    tipo: TipoWidgetDashboard.LISTA,
+    permisoRequerido: 'proyectos.ver',
+    tamanosPermitidos: [T.GRANDE, T.COMPLETO],
+    tamanoPorDefecto: T.COMPLETO,
+    orden: 7,
+  },
+  {
+    clave: 'grafica.tendencia',
+    titulo: 'Tendencia: debería llevar contra lleva',
+    descripcion: 'Acumulado por mes según el Plan contra lo aprobado',
+    tipo: TipoWidgetDashboard.GRAFICA,
+    permisoRequerido: 'proyectos.ver',
+    tamanosPermitidos: [T.MEDIANO, T.GRANDE, T.COMPLETO],
+    tamanoPorDefecto: T.COMPLETO,
+    orden: 8,
+  },
+  {
+    clave: 'mapa.jornadas',
+    titulo: 'Mapa de jornadas',
+    descripcion:
+      'Dónde se hicieron las jornadas del periodo, con color según su estado',
+    tipo: TipoWidgetDashboard.MAPA,
+    permisoRequerido: 'proyectos.ver',
+    tamanosPermitidos: [T.GRANDE, T.COMPLETO],
+    tamanoPorDefecto: T.COMPLETO,
+    orden: 9,
+  },
   {
     clave: 'kpi.proyectos_activos',
     titulo: 'Proyectos activos',
@@ -135,10 +230,24 @@ export const CATALOGO_WIDGETS: DefinicionWidget[] = [
   },
 ];
 
-/** Layout de fábrica: el orden y tamaño actuales del dashboard fijo, usado como fallback. */
+/**
+ * Widgets que las métricas nuevas reemplazan: siguen en el catálogo para quien
+ * los quiera, pero ya no entran en el layout de fábrica (el cliente no
+ * entendía "avance de plan", "cobertura" ni el índice de eficiencia).
+ */
+const FUERA_DEL_LAYOUT_POR_DEFECTO = new Set([
+  'kpi.jornadas_registradas',
+  'medidor.cumplimiento_operativo',
+  'lista.agentes_eficientes',
+  'grafica.actividad_mensual',
+  // Reemplazado por el mapa de jornadas (puntos reales, no centro por vereda).
+  'mapa.cobertura_veredas',
+]);
+
+/** Layout de fábrica, usado cuando no hay plantilla de rol ni preferencia propia. */
 export const LAYOUT_POR_DEFECTO: {
   clave: string;
   tamano: TamanoWidgetDashboard;
-}[] = CATALOGO_WIDGETS.slice()
+}[] = CATALOGO_WIDGETS.filter((w) => !FUERA_DEL_LAYOUT_POR_DEFECTO.has(w.clave))
   .sort((a, b) => a.orden - b.orden)
   .map((w) => ({ clave: w.clave, tamano: w.tamanoPorDefecto }));

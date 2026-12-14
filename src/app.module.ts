@@ -15,6 +15,7 @@ import { AutenticacionModule } from './autenticacion/autenticacion.module';
 import { BeneficiariosModule } from './beneficiarios/beneficiarios.module';
 import { CronologiaModule } from './cronologia/cronologia.module';
 import { DashboardModule } from './dashboard/dashboard.module';
+import { MetricasModule } from './metricas/metricas.module';
 import { DocumentosModule } from './documentos/documentos.module';
 import { DocumentosExternosModule } from './documentos-externos/documentos-externos.module';
 import { EvidenciasModule } from './evidencias/evidencias.module';
@@ -74,6 +75,7 @@ const modulosBase = [
   DocumentosExternosModule,
   AprobacionesModule,
   DashboardModule,
+  MetricasModule,
   EvaluacionesModule,
 ];
 
