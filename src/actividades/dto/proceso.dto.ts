@@ -61,6 +61,28 @@ export class CrearMetaDto {
   @Min(0)
   cantidadTotal: number;
 
+  @ApiPropertyOptional({
+    description:
+      'Ejecutado antes de usar la plataforma; solo suma en el informe mensual',
+    type: Number,
+    nullable: true,
+  })
+  @IsNumber()
+  @Min(0)
+  @IsOptional()
+  acumuladoAnterior?: number | null;
+
+  @ApiPropertyOptional({
+    description:
+      'Total del convenio para el informe mensual; vacío usa la cantidad total',
+    type: Number,
+    nullable: true,
+  })
+  @IsNumber()
+  @Min(0)
+  @IsOptional()
+  totalConvenio?: number | null;
+
   @ApiPropertyOptional({ description: 'Orden dentro del proceso', default: 0 })
   @IsInt()
   @Min(0)
@@ -84,6 +106,28 @@ export class ActualizarMetaDto {
   @Min(0)
   @IsOptional()
   cantidadTotal?: number;
+
+  @ApiPropertyOptional({
+    description:
+      'Ejecutado antes de usar la plataforma; solo suma en el informe mensual',
+    type: Number,
+    nullable: true,
+  })
+  @IsNumber()
+  @Min(0)
+  @IsOptional()
+  acumuladoAnterior?: number | null;
+
+  @ApiPropertyOptional({
+    description:
+      'Total del convenio para el informe mensual; vacío usa la cantidad total',
+    type: Number,
+    nullable: true,
+  })
+  @IsNumber()
+  @Min(0)
+  @IsOptional()
+  totalConvenio?: number | null;
 
   @ApiPropertyOptional({ description: 'Orden dentro del proceso' })
   @IsInt()

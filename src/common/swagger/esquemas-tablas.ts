@@ -615,6 +615,22 @@ export class TablaMetas {
   @ApiProperty({ description: 'Cantidad total planeada para toda la vida del proceso' })
   cantidadTotal: number;
 
+  @ApiProperty({
+    description:
+      'Ejecutado antes de usar la plataforma. Solo se suma en el informe mensual.',
+    type: Number,
+    nullable: true,
+  })
+  acumuladoAnterior: number | null;
+
+  @ApiProperty({
+    description:
+      'Total del convenio para el informe mensual. Vacío: se usa cantidadTotal.',
+    type: Number,
+    nullable: true,
+  })
+  totalConvenio: number | null;
+
   @ApiProperty({ description: 'ID del proceso padre' })
   procesoId: string;
 }

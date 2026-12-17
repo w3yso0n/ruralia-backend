@@ -15,10 +15,6 @@ import { Jornada } from '../jornadas/entities/jornada.entity';
 import { EstadoJornada } from '../jornadas/enums/estado-jornada.enum';
 import { Proyecto } from '../proyectos/entities/proyecto.entity';
 import { EstadoFuncional } from '../common/workflow/estado-funcional.enum';
-import {
-  SituacionJornada,
-  sqlSituacionJornada,
-} from '../jornadas/utils/situacion-jornada';
 import { rangoMes } from '../jornadas/utils/calcular-ejecutado-meta';
 import { FiltrosReporteBeneficiariosDto } from './dto/reportes.dto';
 import {
@@ -552,7 +548,7 @@ export class ReportesService {
     }
     const { desde, hasta } = rangoMes(anio, mes);
 
-    const [actividades, aprobadoPorMeta, situaciones] = await Promise.all([
+    const [actividades, aprobadoPorMeta] = await Promise.all([
       // Cadena anidada (sin colecciones hermanas): volumen pequeño.
       this.actividadRepository.find({
         where: { proyecto: { id: proyectoId } },
@@ -592,15 +588,6 @@ export class ReportesService {
         })
         .groupBy('jornada.meta_id')
         .getRawMany<{ metaId: string; mes: string; acumulado: string }>(),
-      this.jornadaRepository
-        .createQueryBuilder('jornada')
-        .select(sqlSituacionJornada('jornada'), 'situacion')
-        .addSelect('COUNT(*)', 'total')
-        .where('jornada.proyecto_id = :proyectoId', { proyectoId })
-        .andWhere(sqlSoloEjecucion('jornada'))
-        .andWhere('jornada.fecha BETWEEN :desde AND :hasta', { desde, hasta })
-        .groupBy('1')
-        .getRawMany<{ situacion: SituacionJornada; total: string }>(),
     ]);
 
     const aprobado = new Map(
@@ -639,25 +626,22 @@ export class ReportesService {
               proceso: proceso.nombre,
               meta: meta.nombre,
               unidad: meta.unidadMedida,
-              metaTotal: Number(meta.cantidadTotal),
+              metaTotal: Number(meta.totalConvenio ?? meta.cantidadTotal),
               planMes: periodo ? Number(periodo.cantidadPlaneada) : null,
               ejecutadoMes: hecho?.mes ?? 0,
-              ejecutadoAcumulado: hecho?.acumulado ?? 0,
+              ejecutadoAcumulado:
+                Number(meta.acumuladoAnterior ?? 0) + (hecho?.acumulado ?? 0),
             });
           }
         }
       }
     }
 
-    const porSituacion: Record<string, number> = {};
-    for (const s of situaciones) porSituacion[s.situacion] = Number(s.total);
-
     return {
       proyecto: { id: proyecto.id, nombre: proyecto.nombre },
       anio,
       mes,
       filas,
-      jornadasPorSituacion: porSituacion,
     };
   }
 

@@ -30,6 +30,29 @@ export class Meta {
   })
   cantidadTotal: number;
 
+  /**
+   * Solo para el informe mensual: lo ejecutado antes de usar la plataforma.
+   * No entra en el avance del Plan, las cuotas ni las métricas.
+   */
+  @Column({
+    name: 'acumulado_anterior',
+    type: 'decimal',
+    precision: 12,
+    scale: 2,
+    nullable: true,
+  })
+  acumuladoAnterior: number | null;
+
+  /** Solo para el informe mensual: total del convenio. Vacío = cantidadTotal. */
+  @Column({
+    name: 'total_convenio',
+    type: 'decimal',
+    precision: 12,
+    scale: 2,
+    nullable: true,
+  })
+  totalConvenio: number | null;
+
   @Column({ default: 0 })
   orden: number;
 

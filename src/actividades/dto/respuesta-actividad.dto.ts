@@ -36,6 +36,12 @@ export class RespuestaMetaPlanDto {
   @ApiProperty()
   cantidadTotal: number;
 
+  @ApiPropertyOptional({ type: Number, nullable: true })
+  acumuladoAnterior: number | null;
+
+  @ApiPropertyOptional({ type: Number, nullable: true })
+  totalConvenio: number | null;
+
   @ApiProperty()
   orden: number;
 

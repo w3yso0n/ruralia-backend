@@ -27,6 +27,11 @@ function aCompletadaPor(
   };
 }
 
+/** Los decimales llegan como texto desde Postgres; null se conserva. */
+export function numeroONulo(valor: number | string | null): number | null {
+  return valor == null ? null : Number(valor);
+}
+
 function progresoMeta(meta: Meta, ejecutadoTotal: number): number {
   const cantidadTotal = Number(meta.cantidadTotal);
   if (cantidadTotal <= 0) return 0;
@@ -47,6 +52,8 @@ function aRespuestaMetaPlan(
     nombre: meta.nombre,
     unidadMedida: meta.unidadMedida,
     cantidadTotal: Number(meta.cantidadTotal),
+    acumuladoAnterior: numeroONulo(meta.acumuladoAnterior),
+    totalConvenio: numeroONulo(meta.totalConvenio),
     orden: meta.orden,
     estaActivo: meta.estaActivo,
     ejecutadoTotal,

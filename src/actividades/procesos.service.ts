@@ -29,6 +29,7 @@ import { Meta } from './entities/meta.entity';
 import { MetaPeriodo } from './entities/meta-periodo.entity';
 import { Proceso } from './entities/proceso.entity';
 import { Subactividad } from './entities/subactividad.entity';
+import { numeroONulo } from './utils/calcular-progreso';
 import { sumarEjecutadoPorMeta } from '../jornadas/utils/calcular-ejecutado-meta';
 
 @Injectable()
@@ -128,6 +129,8 @@ export class ProcesosService {
       nombre: dto.nombre,
       unidadMedida: dto.unidadMedida,
       cantidadTotal: dto.cantidadTotal,
+      acumuladoAnterior: dto.acumuladoAnterior ?? null,
+      totalConvenio: dto.totalConvenio ?? null,
       orden: dto.orden ?? 0,
       proceso: { id: procesoId },
     });
@@ -161,6 +164,12 @@ export class ProcesosService {
         );
       }
       meta.cantidadTotal = dto.cantidadTotal;
+    }
+    if (dto.acumuladoAnterior !== undefined) {
+      meta.acumuladoAnterior = dto.acumuladoAnterior;
+    }
+    if (dto.totalConvenio !== undefined) {
+      meta.totalConvenio = dto.totalConvenio;
     }
     if (dto.orden !== undefined) meta.orden = dto.orden;
 
@@ -451,6 +460,8 @@ export class ProcesosService {
       nombre: meta.nombre,
       unidadMedida: meta.unidadMedida,
       cantidadTotal,
+      acumuladoAnterior: numeroONulo(meta.acumuladoAnterior),
+      totalConvenio: numeroONulo(meta.totalConvenio),
       orden: meta.orden,
       estaActivo: meta.estaActivo,
       ejecutadoTotal,
